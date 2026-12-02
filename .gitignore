@@ -1,0 +1,16 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Sensitive OAuth credentials & cached tokens (never commit!)
+credentials.json
+token.json
+
+# Environment & OS files
+.env
+.env.local
+*.log
+.DS_Store
+
+# Local run history (used for undo)
+.gmail-cleanup/

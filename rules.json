@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "name": "promotions-30d",
+      "query": "category:promotions older_than:30d -is:starred",
+      "action": "trash",
+      "enabled": true,
+      "description": "Trash unstarred promotional threads older than 30 days"
+    },
+    {
+      "name": "social-14d",
+      "query": "category:social older_than:14d -is:starred",
+      "action": "trash",
+      "enabled": true,
+      "description": "Trash unstarred social notifications older than 14 days"
+    },
+    {
+      "name": "updates-forums-14d",
+      "query": "in:inbox (category:updates OR category:forums) older_than:14d -is:starred",
+      "action": "archive",
+      "enabled": true,
+      "description": "Archive unstarred Updates and Forums threads in Inbox older than 14 days"
+    },
+    {
+      "name": "read-newsletters-7d",
+      "query": "in:inbox unsubscribe is:read older_than:7d -is:starred",
+      "action": "archive",
+      "enabled": true,
+      "description": "Archive read unstarred mailing-list/unsubscribe threads older than 7 days"
+    },
+    {
+      "name": "archive-before-2025",
+      "query": "in:inbox before:2025/01/01 -is:starred",
+      "action": "archive",
+      "enabled": true,
+      "description": "Archive all unstarred Inbox threads before Jan 1, 2025"
+    }
+  ]
+}

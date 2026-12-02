@@ -1,0 +1,111 @@
+# Gmail Cleanup CLI
+
+A local TypeScript CLI tool to systematically clean up your Gmail inbox using the official Gmail REST API (`googleapis`).
+
+## Features
+
+- **OAuth2 Desktop App flow** using the `gmail.modify` scope (`credentials.json` + locally cached `token.json` with `0600` permissions and automatic token refresh persistence).
+- **Configurable rules** in `rules.json` (created from the defaults on first run) supporting standard Gmail search queries with `archive` and `trash` actions.
+- **Scan, then apply**: every rule is scanned first; execute then modifies exactly the scanned threads (no re-query). Threads already handled by an earlier rule are skipped.
+- **Run history**: every execute run records what it changed in `.gmail-cleanup/history/` (gitignored), including which messages were in the Inbox, so runs can be undone.
+- **Safe by default**: runs in `--dry-run` mode unless `--execute` is explicitly passed, displaying matched thread counts and the first 5 subject lines per rule.
+- **Paginated & rate-limit safe**: paginates through all matching messages/threads and modifies them in bulk via `users.messages.batchModify` (up to 1,000 messages per API call) in paced, bounded-concurrency waves with exponential backoff on `429` / rate-limit / `5xx` errors.
+- **Summary table**: prints a formatted summary table at the end of every run.
+
+## 1. Google Cloud Console OAuth Setup
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create (or select) a project.
+2. Enable the **Gmail API**:
+   - Go to **APIs & Services → Library**, search for **Gmail API**, and click **Enable**.
+3. Configure the **OAuth consent screen**:
+   - Go to **Google Auth Platform → Branding / Audience** (or **APIs & Services → OAuth consent screen**).
+   - Choose **External** user type (unless using a Google Workspace internal org), fill in an app name and your email, and keep the app in **Testing** mode.
+   - Under **Test users**, add the Gmail address you want to clean up.
+   - Under **Data Access / Scopes**, add `https://www.googleapis.com/auth/gmail.modify`.
+4. Create an **OAuth Client ID**:
+   - Go to **Clients** (or **APIs & Services → Credentials → Create Credentials → OAuth client ID**).
+   - Select **Desktop app** as the Application type and give it a name (e.g., `Gmail Cleanup CLI`).
+   - Click **Create**, then click **Download JSON**.
+5. Save the downloaded file as `credentials.json` in the root of this repository (next to `package.json`).
+
+> Both `credentials.json` and `token.json` are listed in `.gitignore` and should never be committed.
+
+## 2. Install Dependencies
+
+```bash
+npm install
+```
+
+## 3. Usage
+
+### Dry-Run (Default)
+
+Lists matched thread counts and previews the first 5 subject lines per rule without modifying Gmail. On the first run, your browser opens to authorize the app and caches `token.json` locally.
+
+```bash
+npm start
+# or explicitly:
+npm run dry-run
+```
+
+### Execute Cleanup
+
+Explicitly pass `--execute` (or run `npm run execute`) to apply actions:
+
+```bash
+npm run execute
+```
+
+### Additional CLI Options
+
+```bash
+# Run only rules matching a name substring
+npm start -- --rule promotions
+
+# Cap modifications per rule (great for a cautious first execute run)
+npm run execute -- --limit 50
+
+# Tune batchModify size (1–1000, default 1000) and wave concurrency (default 2)
+npm run execute -- --batch-size 1000 --concurrency 2
+
+# Force a fresh Google sign-in flow (recreates token.json)
+npm start -- --reauth
+
+# Show all options
+npm start -- --help
+```
+
+## 4. Rules (`rules.json`)
+
+On first run, `rules.json` is created in the project root from the defaults in [`src/rules.ts`](./src/rules.ts). After that, `rules.json` is the source of truth. It is validated on load (unique names, non-empty queries, `archive`/`trash` actions), and the tool refuses to run if it is invalid.
+
+```json
+{
+  "version": 1,
+  "rules": [
+    { "name": "promotions-30d", "query": "category:promotions older_than:30d -is:starred", "action": "trash", "enabled": true }
+  ]
+}
+```
+
+Default rules:
+
+| Rule | Action | Gmail Query |
+| :--- | :--- | :--- |
+| `promotions-30d` | `trash` | `category:promotions older_than:30d -is:starred` |
+| `social-14d` | `trash` | `category:social older_than:14d -is:starred` |
+| `updates-forums-14d` | `archive` | `in:inbox (category:updates OR category:forums) older_than:14d -is:starred` |
+| `read-newsletters-7d` | `archive` | `in:inbox unsubscribe is:read older_than:7d -is:starred` |
+| `archive-before-2025` | `archive` | `in:inbox before:2025/01/01 -is:starred` |
+
+Edit `rules.json` to add, reorder, disable (`enabled: false`), or modify rules. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
+
+> **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth`.
+
+## Development
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
