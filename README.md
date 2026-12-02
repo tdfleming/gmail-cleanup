@@ -57,6 +57,11 @@ Opens a full-screen terminal app:
 5. **Execute**: per-rule progress bars. `Ctrl+C` stops after the current batch, and the work already done is still recorded in history.
 6. **Done**: summary table and the run ID. The summary is reprinted to your terminal when you quit.
 
+**Editing rules:** press `e` on the home screen.
+- `enter` edits a rule and `n` adds one. In the editor, `ctrl+t` tests the query against Gmail and shows the match count and sample subjects before you save.
+- `space` enables or disables a rule, `shift+↑↓` (or `K`/`J`) reorders, and `d` deletes after asking.
+- Every change is validated with the same checks the CLI uses and saved to `rules.json` immediately.
+
 If your Google sign-in has expired, the TUI says so and `r` signs you in again. Press `?` anytime for the keyboard shortcuts.
 
 ### CLI
@@ -121,7 +126,7 @@ Default rules:
 | `read-newsletters-7d` | `archive` | `in:inbox unsubscribe is:read older_than:7d -is:starred` |
 | `archive-before-2025` | `archive` | `in:inbox before:2025/01/01 -is:starred` |
 
-Edit `rules.json` to add, reorder, disable (`enabled: false`), or modify rules. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
+Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to add, reorder, disable (`enabled: false`), or modify them. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
 
 > **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth`.
 

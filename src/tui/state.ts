@@ -1,6 +1,18 @@
 import { planRun, type RuleApplyResult, type RulePlan, type RuleScan, type RunEvent } from '../core/runner.js';
 import type { BatchModifyProgress } from '../gmail.js';
 import type { CleanupRule, ThreadPreview } from '../types.js';
+import {
+  applyDraft,
+  EDITOR_FIELDS,
+  isDirty,
+  moveRule,
+  toDraft,
+  uniqueRuleName,
+  type EditorKey,
+  type EditorState,
+  type QueryTestResult,
+  type RulesScreenState,
+} from './rulesEditor.js';
 
 /** Thread metadata is fetched in pages of this many threads. */
 export const REVIEW_PAGE_SIZE = 50;
@@ -29,6 +41,8 @@ export type Phase =
   | 'scanning'
   | 'results'
   | 'review'
+  | 'rules'
+  | 'rule-edit'
   | 'confirm'
   | 'executing'
   | 'done';
@@ -59,6 +73,13 @@ export interface TuiState {
   /** Lazily loaded thread metadata (subject/from/date/snippet), keyed by thread ID. */
   threadMeta: Map<string, ThreadPreview>;
   review?: ReviewState;
+  rulesScreen?: RulesScreenState;
+  editor?: EditorState;
+  /** Incremented on every user edit to the rules; the App saves rules.json when it changes. */
+  rulesVersion: number;
+  /** Last version successfully written to rules.json. */
+  savedRulesVersion: number;
+  rulesSaveError?: string;
 }
 
 export interface ReviewState {
@@ -111,7 +132,34 @@ export type Action =
   | { type: 'filter-done' }
   | { type: 'filter-clear' }
   | { type: 'toggle-load-all' }
-  | { type: 'meta-loaded'; previews: readonly ThreadPreview[] };
+  | { type: 'meta-loaded'; previews: readonly ThreadPreview[] }
+  | { type: 'review-set-shown'; excluded: boolean }
+  | { type: 'review-toggle-sender' }
+  /** esc on the thread list: clears an active filter first, otherwise goes back. */
+  | { type: 'review-escape' }
+  | { type: 'rules-open' }
+  | { type: 'rules-cursor'; delta: number }
+  | { type: 'rules-toggle-enabled' }
+  | { type: 'rules-move'; delta: number }
+  | { type: 'rules-delete-request' }
+  | { type: 'rules-delete-confirm' }
+  | { type: 'rules-delete-cancel' }
+  | { type: 'rules-saved'; version: number }
+  | { type: 'rules-save-failed'; message: string }
+  /** index 'cursor' opens the rule under the rules-list cursor (resolved against current state). */
+  | { type: 'editor-open'; index: number | null | 'cursor' }
+  /** Raw keypress in the editor, interpreted against the current state (no stale closures). */
+  | { type: 'editor-input'; input: string; key: EditorKey }
+  | { type: 'editor-field'; delta: number }
+  | { type: 'editor-type'; text: string }
+  | { type: 'editor-backspace' }
+  | { type: 'editor-clear' }
+  | { type: 'editor-toggle' }
+  | { type: 'editor-save' }
+  | { type: 'editor-cancel' }
+  | { type: 'editor-keep-editing' }
+  | { type: 'test-start' }
+  | { type: 'test-result'; result: QueryTestResult };
 
 export const initialState: TuiState = {
   phase: 'loading',
@@ -125,7 +173,30 @@ export const initialState: TuiState = {
   showHelp: false,
   exclusions: new Map(),
   threadMeta: new Map(),
+  rulesVersion: 0,
+  savedRulesVersion: 0,
 };
+
+/** Replaces the rule list after a user edit, preserving per-session selection by rule name. */
+function withRules(state: TuiState, rules: CleanupRule[], cursor: number): TuiState {
+  const previous = new Map(state.allRules.map((rule, i) => [rule.name, state.selected[i] ?? true]));
+  return {
+    ...state,
+    allRules: rules,
+    selected: rules.map((rule) => isSelectable(rule) && (previous.get(rule.name) ?? true)),
+    rulesVersion: state.rulesVersion + 1,
+    rulesSaveError: undefined,
+    rulesScreen: { cursor: Math.max(0, Math.min(rules.length - 1, cursor)), confirmDelete: false },
+  };
+}
+
+function withEditor(state: TuiState, patch: Partial<EditorState>): TuiState {
+  return state.editor ? { ...state, editor: { ...state.editor, ...patch } } : state;
+}
+
+export function currentField(state: TuiState) {
+  return state.editor ? EDITOR_FIELDS[state.editor.field] : undefined;
+}
 
 /** Extracts the email address from a From header, lowercased, for grouping by sender. */
 export function senderKey(from: string | undefined): string | undefined {
@@ -332,6 +403,47 @@ function applyRunEvent(state: TuiState, event: RunEvent): TuiState {
   }
 }
 
+function requestTest(state: TuiState): TuiState {
+  return state.editor ? withEditor(state, { testRequest: state.editor.testRequest + 1 }) : state;
+}
+
+/** Interprets one keypress in the rule editor. */
+function editorInput(state: TuiState, input: string, key: EditorKey): TuiState {
+  const editor = state.editor;
+  if (state.phase !== 'rule-edit' || !editor) return state;
+
+  if (editor.confirmDiscard) {
+    if (input === 'y') return reducer(state, { type: 'editor-cancel' });
+    if (input === 'n' || key.escape) return reducer(state, { type: 'editor-keep-editing' });
+    return state;
+  }
+  if (key.escape) return reducer(state, { type: 'editor-cancel' });
+  if (key.ctrl && input === 't') return requestTest(state);
+  if (key.ctrl && input === 'u') return reducer(state, { type: 'editor-clear' });
+  if (key.upArrow || (key.tab && key.shift)) return reducer(state, { type: 'editor-field', delta: -1 });
+  if (key.downArrow || key.tab) return reducer(state, { type: 'editor-field', delta: 1 });
+
+  const def = EDITOR_FIELDS[editor.field];
+  if (!def) return state;
+  switch (def.kind) {
+    case 'text':
+      if (key.return) return reducer(state, { type: 'editor-field', delta: 1 });
+      if (key.backspace || key.delete) return reducer(state, { type: 'editor-backspace' });
+      if (input && !key.ctrl && !key.meta) return reducer(state, { type: 'editor-type', text: input });
+      return state;
+    case 'toggle':
+      if (input === ' ' || key.return || key.leftArrow || key.rightArrow) {
+        return reducer(state, { type: 'editor-toggle' });
+      }
+      return state;
+    case 'button':
+      if (!key.return && input !== ' ') return state;
+      if (def.key === 'test') return requestTest(state);
+      if (def.key === 'save') return reducer(state, { type: 'editor-save' });
+      return reducer(state, { type: 'editor-cancel' });
+  }
+}
+
 export function reducer(state: TuiState, action: Action): TuiState {
   switch (action.type) {
     case 'rules-loaded':
@@ -428,6 +540,11 @@ export function reducer(state: TuiState, action: Action): TuiState {
           return { ...state, phase: 'results' };
         case 'review':
           return { ...state, phase: 'results', cursor: state.review?.ruleIndex ?? 0, review: undefined };
+        case 'rules':
+          if (state.rulesScreen?.confirmDelete) {
+            return { ...state, rulesScreen: { ...state.rulesScreen, confirmDelete: false } };
+          }
+          return { ...state, phase: 'home', cursor: state.rulesScreen?.cursor ?? 0, rulesScreen: undefined };
         case 'results':
         case 'done':
           return {
@@ -524,6 +641,159 @@ export function reducer(state: TuiState, action: Action): TuiState {
 
     case 'toggle-load-all':
       return withReview(state, { loadAll: !state.review?.loadAll });
+
+    case 'rules-open':
+      if (state.phase !== 'home') return state;
+      return {
+        ...state,
+        phase: 'rules',
+        rulesScreen: { cursor: Math.min(state.cursor, Math.max(0, state.allRules.length - 1)), confirmDelete: false },
+      };
+
+    case 'rules-cursor': {
+      if (!state.rulesScreen || state.allRules.length === 0) return state;
+      const cursor = Math.max(0, Math.min(state.allRules.length - 1, state.rulesScreen.cursor + action.delta));
+      return { ...state, rulesScreen: { cursor, confirmDelete: false } };
+    }
+
+    case 'rules-toggle-enabled': {
+      const cursor = state.rulesScreen?.cursor ?? 0;
+      const rule = state.allRules[cursor];
+      if (state.phase !== 'rules' || !rule) return state;
+      const rules = state.allRules.map((r, i) => (i === cursor ? { ...r, enabled: r.enabled === false } : r));
+      return withRules(state, rules, cursor);
+    }
+
+    case 'rules-move': {
+      const cursor = state.rulesScreen?.cursor ?? 0;
+      if (state.phase !== 'rules') return state;
+      const rules = moveRule(state.allRules, cursor, action.delta);
+      return rules ? withRules(state, rules, cursor + action.delta) : state;
+    }
+
+    case 'rules-delete-request':
+      if (state.phase !== 'rules' || !state.rulesScreen || state.allRules.length === 0) return state;
+      return { ...state, rulesScreen: { ...state.rulesScreen, confirmDelete: true } };
+
+    case 'rules-delete-confirm': {
+      if (state.phase !== 'rules' || !state.rulesScreen?.confirmDelete) return state;
+      const cursor = state.rulesScreen.cursor;
+      return withRules(
+        state,
+        state.allRules.filter((_, i) => i !== cursor),
+        cursor
+      );
+    }
+
+    case 'rules-delete-cancel':
+      return state.rulesScreen ? { ...state, rulesScreen: { ...state.rulesScreen, confirmDelete: false } } : state;
+
+    case 'rules-saved':
+      return {
+        ...state,
+        savedRulesVersion: Math.max(state.savedRulesVersion, action.version),
+        rulesSaveError: undefined,
+      };
+
+    case 'rules-save-failed':
+      return { ...state, rulesSaveError: action.message };
+
+    case 'editor-open': {
+      if (state.phase !== 'rules') return state;
+      const index = action.index === 'cursor' ? (state.rulesScreen?.cursor ?? 0) : action.index;
+      const rule = index === null ? undefined : state.allRules[index];
+      if (index !== null && !rule) return state;
+      const original = rule ? toDraft(rule) : { ...toDraft(), name: uniqueRuleName(state.allRules) };
+      return {
+        ...state,
+        phase: 'rule-edit',
+        editor: {
+          index,
+          original,
+          draft: original,
+          field: 0,
+          problems: [],
+          testRequest: 0,
+          confirmDiscard: false,
+        },
+      };
+    }
+
+    case 'editor-input':
+      return editorInput(state, action.input, action.key);
+
+    case 'review-set-shown': {
+      const plan = reviewPlan(state);
+      return plan ? withExclusions(state, plan.rule.name, reviewRows(state), action.excluded) : state;
+    }
+
+    case 'review-escape':
+      if (state.phase !== 'review') return state;
+      return state.review?.filter ? reducer(state, { type: 'filter-clear' }) : reducer(state, { type: 'back' });
+
+    case 'review-toggle-sender': {
+      const plan = reviewPlan(state);
+      const id = reviewRows(state)[state.review?.cursor ?? 0];
+      const sender = id ? senderKey(state.threadMeta.get(id)?.from) : undefined;
+      if (!plan || !id || !sender) return state;
+      const sameSender = plan.candidateThreadIds.filter((t) => senderKey(state.threadMeta.get(t)?.from) === sender);
+      return withExclusions(state, plan.rule.name, sameSender, !isExcluded(state, plan.rule.name, id));
+    }
+
+    case 'editor-field': {
+      if (!state.editor) return state;
+      const field = (state.editor.field + action.delta + EDITOR_FIELDS.length) % EDITOR_FIELDS.length;
+      return withEditor(state, { field, confirmDiscard: false });
+    }
+
+    case 'editor-type':
+    case 'editor-backspace':
+    case 'editor-clear': {
+      const def = currentField(state);
+      if (!state.editor || def?.kind !== 'text') return state;
+      const key = def.key as 'name' | 'query' | 'description';
+      const value = state.editor.draft[key];
+      const next =
+        action.type === 'editor-type'
+          ? value + action.text.replace(/[\r\n]+/g, ' ')
+          : action.type === 'editor-backspace'
+            ? value.slice(0, -1)
+            : '';
+      return withEditor(state, { draft: { ...state.editor.draft, [key]: next }, problems: [], confirmDiscard: false });
+    }
+
+    case 'editor-toggle': {
+      const def = currentField(state);
+      if (!state.editor || def?.kind !== 'toggle') return state;
+      const draft = { ...state.editor.draft };
+      if (def.key === 'action') draft.action = draft.action === 'trash' ? 'archive' : 'trash';
+      else draft.enabled = !draft.enabled;
+      return withEditor(state, { draft, confirmDiscard: false });
+    }
+
+    case 'editor-save': {
+      if (!state.editor) return state;
+      const result = applyDraft(state.allRules, state.editor);
+      if (!result.ok) return withEditor(state, { problems: result.problems });
+      return { ...withRules(state, result.rules, result.index), phase: 'rules', editor: undefined };
+    }
+
+    case 'editor-cancel':
+      if (!state.editor) return state;
+      if (isDirty(state.editor) && !state.editor.confirmDiscard) return withEditor(state, { confirmDiscard: true });
+      return { ...state, phase: 'rules', editor: undefined };
+
+    case 'editor-keep-editing':
+      return withEditor(state, { confirmDiscard: false });
+
+    case 'test-start':
+      if (!state.editor) return state;
+      return withEditor(state, { test: { status: 'running', query: state.editor.draft.query.trim() } });
+
+    case 'test-result':
+      // Ignore results for a query that's no longer the one being tested.
+      if (!state.editor?.test || state.editor.test.query !== action.result.query) return state;
+      return withEditor(state, { test: action.result });
 
     case 'meta-loaded': {
       if (action.previews.length === 0) return state;

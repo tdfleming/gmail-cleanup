@@ -95,6 +95,7 @@ function setup(opts: { promoThreads: number; archiveOverlap?: number }) {
       saved.push(record);
       return `/tmp/${record.id}.json`;
     },
+    saveRules: async (rules) => [...rules],
     applyOptions: { batchDelayMs: 0 },
   };
 

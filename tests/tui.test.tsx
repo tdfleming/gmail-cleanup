@@ -80,6 +80,7 @@ function fakeServices(gmail: GmailClient, overrides: Partial<TuiServices> = {}) 
       saved.push(record);
       return `/tmp/history/${record.id}.json`;
     },
+    saveRules: async (rules) => [...rules],
     applyOptions: { batchDelayMs: 0 },
     ...overrides,
   };

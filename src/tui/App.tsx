@@ -2,27 +2,28 @@ import { Box, Text, useApp, useInput, useWindowSize } from 'ink';
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { createRunId, type RunRecord } from '../core/history.js';
 import { applyPlan, scanRules } from '../core/runner.js';
-import { fetchMessagePreviews, type GmailClient } from '../gmail.js';
+import { fetchMessagePreviews, listMatchingMessages, type GmailClient } from '../gmail.js';
 import { Header, KeyHints, type KeyHint } from './components.js';
 import { Confirm } from './screens/Confirm.js';
 import { Done, summaryText } from './screens/Done.js';
 import { Executing } from './screens/Executing.js';
 import { Home } from './screens/Home.js';
 import { Review } from './screens/Review.js';
+import { RuleEditor } from './screens/RuleEditor.js';
+import { Rules } from './screens/Rules.js';
 import { RunTable } from './screens/RunTable.js';
 import { Status } from './screens/Status.js';
 import type { TuiServices } from './services.js';
+import type { EditorKey } from './rulesEditor.js';
 import {
+  currentField,
   initialState,
-  isExcluded,
   planTotals,
   reducer,
   REVIEW_PAGE_SIZE,
   reviewPlan,
-  reviewRows,
   reviewViewport,
   selectedRules,
-  senderKey,
   type TuiState,
 } from './state.js';
 
@@ -42,6 +43,8 @@ const SUBTITLES: Record<TuiState['phase'], string> = {
   scanning: 'scanning',
   results: 'review scan',
   review: 'review threads',
+  rules: 'edit rules',
+  'rule-edit': 'edit rule',
   confirm: 'confirm',
   executing: 'applying changes',
   done: 'finished',
@@ -57,6 +60,7 @@ function hintsFor(state: TuiState): KeyHint[] {
         { keys: 'space', label: 'toggle' },
         { keys: 'a', label: 'all/none' },
         { keys: 'enter', label: 'scan' },
+        { keys: 'e', label: 'edit rules' },
         help,
         quit,
       ];
@@ -94,6 +98,35 @@ function hintsFor(state: TuiState): KeyHint[] {
         { keys: 'esc', label: 'back' },
         help,
       ];
+    case 'rules':
+      if (state.rulesScreen?.confirmDelete) return [{ keys: 'y', label: 'delete' }, { keys: 'any key', label: 'cancel' }];
+      return [
+        { keys: '↑↓', label: 'move' },
+        { keys: 'enter', label: 'edit' },
+        { keys: 'n', label: 'new' },
+        { keys: 'space', label: 'enable/disable' },
+        { keys: 'shift+↑↓ / K J', label: 'reorder' },
+        { keys: 'd', label: 'delete' },
+        { keys: 'esc', label: 'back' },
+        help,
+      ];
+    case 'rule-edit': {
+      if (state.editor?.confirmDiscard) return [{ keys: 'y', label: 'discard' }, { keys: 'n/esc', label: 'keep editing' }];
+      const kind = currentField(state)?.kind;
+      return [
+        { keys: '↑↓/tab', label: 'field' },
+        ...(kind === 'text'
+          ? [
+              { keys: 'type', label: 'edit' },
+              { keys: 'ctrl+u', label: 'clear' },
+            ]
+          : kind === 'toggle'
+            ? [{ keys: 'space', label: 'toggle' }]
+            : [{ keys: 'enter', label: 'press' }]),
+        { keys: 'ctrl+t', label: 'test query' },
+        { keys: 'esc', label: 'cancel' },
+      ];
+    }
     case 'done':
       return [{ keys: 'enter', label: 'start over' }, help, quit];
     case 'auth-error':
@@ -105,36 +138,72 @@ function hintsFor(state: TuiState): KeyHint[] {
   }
 }
 
+const HELP_SECTIONS: Array<[string, Array<[string, string]>]> = [
+  [
+    'Home',
+    [
+      ['↑↓ / k j', 'Move the cursor'],
+      ['space', 'Include/exclude a rule in this run (rules.json is not changed)'],
+      ['a', 'Select all / none'],
+      ['enter', 'Scan the selected rules (read-only)'],
+      ['e', 'Edit rules'],
+      ['R', 'Sign in again / switch Google account'],
+    ],
+  ],
+  [
+    'Scan results',
+    [
+      ['enter', "Review the highlighted rule's threads"],
+      ['x', 'Review totals and confirm before anything changes'],
+      ['r', 'Rescan'],
+    ],
+  ],
+  [
+    'Thread list',
+    [
+      ['space', 'Keep (leave alone) / include the highlighted thread'],
+      ['f', 'Keep/include every loaded thread from the same sender'],
+      ['a / n', 'Include / keep all (only filter matches when filtering)'],
+      ['/', 'Filter loaded threads by subject or sender'],
+      ['L', 'Load details for every thread (so filters see them all)'],
+      ['pgup/pgdn g G', 'Page up/down, jump to start/end'],
+    ],
+  ],
+  [
+    'Rules',
+    [
+      ['enter / n', 'Edit the highlighted rule / add a new one'],
+      ['space', 'Enable/disable (saved immediately)'],
+      ['shift+↑↓ K J', 'Move a rule up/down (order matters)'],
+      ['d', 'Delete (asks first)'],
+      ['ctrl+t', 'In the editor: test the query against Gmail'],
+    ],
+  ],
+  [
+    'Anywhere',
+    [
+      ['esc', 'Go back'],
+      ['ctrl+c', 'While applying: stop after the current batch. Otherwise: quit'],
+      ['q', 'Quit (not while scanning, applying, or typing)'],
+    ],
+  ],
+];
+
 function Help() {
-  const rows: Array<[string, string]> = [
-    ['↑/↓ or k/j', 'Move the cursor'],
-    ['space', 'Home: include/exclude the highlighted rule in this run (rules.json is not changed)'],
-    ['a', 'Home: select all / none'],
-    ['enter', 'Home: scan the selected rules (read-only)'],
-    ['enter', 'After a scan: review the highlighted rule\'s threads one by one'],
-    ['space', 'On the thread list: keep (don\'t modify) / include the highlighted thread'],
-    ['f', 'On the thread list: keep/include every loaded thread from the same sender'],
-    ['a / n', 'On the thread list: include / keep all (only filter matches when filtering)'],
-    ['/', 'On the thread list: filter loaded threads by subject or sender'],
-    ['L', 'On the thread list: load details for every thread (so filters see them all)'],
-    ['pgup/pgdn g/G', 'On the thread list: page up/down, jump to start/end'],
-    ['x', 'After a scan: review totals and confirm before anything is changed'],
-    ['y / n', 'On the confirm screen: apply / go back'],
-    ['r', 'Rescan (or sign in again after an auth error)'],
-    ['R', 'Sign in with a different Google account / refresh sign-in'],
-    ['esc', 'Go back'],
-    ['ctrl+c', 'While applying: stop after the current batch. Otherwise: quit'],
-    ['q', 'Quit (not available while scanning or applying)'],
-  ];
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1}>
       <Text bold>Keyboard shortcuts</Text>
-      {rows.map(([keys, label]) => (
-        <Box key={keys}>
-          <Box width={14}>
-            <Text color="cyan">{keys}</Text>
-          </Box>
-          <Text>{label}</Text>
+      {HELP_SECTIONS.map(([section, rows]) => (
+        <Box key={section} flexDirection="column" marginTop={1}>
+          <Text underline>{section}</Text>
+          {rows.map(([keys, label]) => (
+            <Box key={`${section}-${keys}`}>
+              <Box width={16} flexShrink={0}>
+                <Text color="cyan">{keys}</Text>
+              </Box>
+              <Text>{label}</Text>
+            </Box>
+          ))}
         </Box>
       ))}
       <Box marginTop={1}>
@@ -157,6 +226,12 @@ export function App({ services }: { services: TuiServices }) {
   // next render, and must not be treated as review commands (e.g. "n" would keep every thread).
   const editingFilterRef = useRef(false);
   if (state.phase !== 'review') editingFilterRef.current = false;
+  // Same idea for the rule editor: once enter/n opens it, following keys are text, not commands.
+  const inEditorRef = useRef(false);
+  if (state.phase === 'rule-edit') inEditorRef.current = true;
+  else inEditorRef.current = false;
+  // rules.json writes are serialized so rapid edits can't land out of order.
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const { rows: terminalRows } = useWindowSize();
   const visibleRows = reviewVisibleRows(terminalRows);
 
@@ -187,6 +262,53 @@ export function App({ services }: { services: TuiServices }) {
       })
       .catch((err: unknown) => dispatch({ type: 'fatal', message: (err as Error).message }));
   }, [services, connect]);
+
+  // Persist rules.json whenever the user edits rules (writes are queued in order).
+  useEffect(() => {
+    if (state.rulesVersion === 0 || state.rulesVersion <= state.savedRulesVersion) return;
+    const version = state.rulesVersion;
+    const rules = state.allRules;
+    saveChainRef.current = saveChainRef.current
+      .then(() => services.saveRules(rules))
+      .then(() => dispatch({ type: 'rules-saved', version }))
+      .catch((err: unknown) => dispatch({ type: 'rules-save-failed', message: (err as Error).message }));
+    // Only react to new edit versions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.rulesVersion]);
+
+  // Run a query test whenever the editor requests one (ctrl+t or the Test button).
+  const testRequest = state.editor?.testRequest ?? 0;
+  useEffect(() => {
+    if (testRequest === 0) return;
+    const gmail = gmailRef.current;
+    const query = state.editor?.draft.query.trim() ?? '';
+    if (!gmail) return;
+    dispatch({ type: 'test-start' });
+    if (!query) {
+      dispatch({ type: 'test-result', result: { status: 'error', query, error: 'Enter a query first.' } });
+      return;
+    }
+    void (async () => {
+      try {
+        const matched = await listMatchingMessages(gmail, query);
+        const previews = await fetchMessagePreviews(
+          gmail,
+          matched.threadIds.slice(0, 5).map((threadId) => {
+            const ids = matched.messageIdsByThread.get(threadId) ?? [];
+            return { threadId, messageId: ids[0] ?? threadId, messageCount: ids.length };
+          })
+        );
+        dispatch({
+          type: 'test-result',
+          result: { status: 'done', query, threads: matched.threadIds.length, messages: matched.totalMessages, previews },
+        });
+      } catch (err) {
+        dispatch({ type: 'test-result', result: { status: 'error', query, error: (err as Error).message } });
+      }
+    })();
+    // Only re-run when a new test is requested.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testRequest]);
 
   // Lazily fetch thread details for the rows around the cursor (or everything, with L).
   const plan = state.phase === 'review' ? reviewPlan(state) : undefined;
@@ -296,13 +418,38 @@ export function App({ services }: { services: TuiServices }) {
     })();
   };
 
-  const quit = () => exit(state.phase === 'done' ? summaryText(state) : undefined);
+  const quit = () => {
+    const summary = state.phase === 'done' ? summaryText(state) : undefined;
+    // Let any pending rules.json write finish before exiting.
+    void saveChainRef.current.finally(() => exit(summary));
+  };
+
+  const handleEditorInput = (input: string, key: EditorKey) => {
+    dispatch({ type: 'editor-input', input, key });
+  };
+
+  const handleRulesInput = (input: string, key: { [k: string]: unknown }) => {
+    if (state.rulesScreen?.confirmDelete) {
+      if (input === 'y') dispatch({ type: 'rules-delete-confirm' });
+      else dispatch({ type: 'rules-delete-cancel' });
+      return;
+    }
+    if ((key.shift && key.upArrow) || input === 'K') dispatch({ type: 'rules-move', delta: -1 });
+    else if ((key.shift && key.downArrow) || input === 'J') dispatch({ type: 'rules-move', delta: 1 });
+    else if (key.upArrow || input === 'k') dispatch({ type: 'rules-cursor', delta: -1 });
+    else if (key.downArrow || input === 'j') dispatch({ type: 'rules-cursor', delta: 1 });
+    else if (input === ' ') dispatch({ type: 'rules-toggle-enabled' });
+    else if (input === 'd') dispatch({ type: 'rules-delete-request' });
+    else if (key.return && state.allRules.length > 0) {
+      inEditorRef.current = true;
+      dispatch({ type: 'editor-open', index: 'cursor' });
+    } else if (input === 'n') {
+      inEditorRef.current = true;
+      dispatch({ type: 'editor-open', index: null });
+    } else if (key.escape) dispatch({ type: 'back' });
+  };
 
   const handleReviewInput = (input: string, key: { [k: string]: unknown }) => {
-    const rv = state.review!;
-    const p = reviewPlan(state);
-    if (!p) return;
-
     if (editingFilterRef.current) {
       if (key.return) {
         editingFilterRef.current = false;
@@ -324,28 +471,24 @@ export function App({ services }: { services: TuiServices }) {
     else if (key.home || input === 'g') dispatch({ type: 'review-cursor', to: 'start' });
     else if (key.end || input === 'G') dispatch({ type: 'review-cursor', to: 'end' });
     else if (input === ' ') dispatch({ type: 'toggle-thread' });
-    else if (input === 'a') dispatch({ type: 'set-excluded', threadIds: reviewRows(state), excluded: false });
-    else if (input === 'n') dispatch({ type: 'set-excluded', threadIds: reviewRows(state), excluded: true });
+    else if (input === 'a') dispatch({ type: 'review-set-shown', excluded: false });
+    else if (input === 'n') dispatch({ type: 'review-set-shown', excluded: true });
     else if (input === '/') {
       editingFilterRef.current = true;
       dispatch({ type: 'filter-edit' });
     }
     else if (input === 'L') dispatch({ type: 'toggle-load-all' });
-    else if (input === 'f') {
-      const id = reviewRows(state)[rv.cursor];
-      const sender = id ? senderKey(state.threadMeta.get(id)?.from) : undefined;
-      if (!id || !sender) return;
-      const sameSender = p.candidateThreadIds.filter((t) => senderKey(state.threadMeta.get(t)?.from) === sender);
-      dispatch({ type: 'set-excluded', threadIds: sameSender, excluded: !isExcluded(state, p.rule.name, id) });
-    } else if (key.escape) {
-      if (rv.filter) dispatch({ type: 'filter-clear' });
-      else dispatch({ type: 'back' });
-    }
+    else if (input === 'f') dispatch({ type: 'review-toggle-sender' });
+    else if (key.escape) dispatch({ type: 'review-escape' });
   };
 
   useInput((input, key) => {
     if (state.phase === 'review' && editingFilterRef.current && !(key.ctrl && input === 'c')) {
       handleReviewInput(input, key);
+      return;
+    }
+    if (inEditorRef.current && !(key.ctrl && input === 'c')) {
+      handleEditorInput(input, key);
       return;
     }
     if (key.ctrl && input === 'c') {
@@ -377,6 +520,10 @@ export function App({ services }: { services: TuiServices }) {
       handleReviewInput(input, key);
       return;
     }
+    if (state.phase === 'rules') {
+      handleRulesInput(input, key);
+      return;
+    }
 
     if (key.upArrow || input === 'k') dispatch({ type: 'cursor', delta: -1 });
     if (key.downArrow || input === 'j') dispatch({ type: 'cursor', delta: 1 });
@@ -387,6 +534,7 @@ export function App({ services }: { services: TuiServices }) {
         else if (input === 'a') dispatch({ type: 'toggle-all' });
         else if (key.return || input === 's') startScan();
         else if (input === 'R') connect(true);
+        else if (input === 'e') dispatch({ type: 'rules-open' });
         break;
       case 'results':
         if (input === 'x') dispatch({ type: 'confirm' });
@@ -418,6 +566,12 @@ export function App({ services }: { services: TuiServices }) {
       break;
     case 'review':
       body = <Review state={state} visibleRows={visibleRows} />;
+      break;
+    case 'rules':
+      body = <Rules state={state} />;
+      break;
+    case 'rule-edit':
+      body = <RuleEditor state={state} />;
       break;
     case 'confirm':
       body = <Confirm state={state} />;
