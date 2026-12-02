@@ -1,6 +1,6 @@
-# Gmail Cleanup CLI
+# Gmail Cleanup
 
-A local TypeScript CLI tool to systematically clean up your Gmail inbox using the official Gmail REST API (`googleapis`).
+A local TypeScript CLI and terminal UI to systematically clean up your Gmail inbox using the official Gmail REST API (`googleapis`).
 
 ## Features
 
@@ -37,6 +37,24 @@ npm install
 ```
 
 ## 3. Usage
+
+### Terminal UI (interactive)
+
+```bash
+npm run ui
+```
+
+Opens a full-screen terminal app:
+
+1. **Select rules**: all enabled rules start checked. `space` toggles one for this session (it doesn't change `rules.json`), `a` selects all or none.
+2. **Scan** (`enter`): read-only. A live table fills in matched, will-modify, and skipped counts per rule. Use `↑↓` to see each rule's query and sample subjects.
+3. **Confirm** (`x`): shows exactly how many threads and messages will be trashed or archived. Press `y` to apply, `n`/`esc` to go back.
+4. **Execute**: per-rule progress bars. `Ctrl+C` stops after the current batch, and the work already done is still recorded in history.
+5. **Done**: summary table and the run ID. The summary is reprinted to your terminal when you quit.
+
+If your Google sign-in has expired, the TUI says so and `r` signs you in again. Press `?` anytime for the keyboard shortcuts.
+
+### CLI
 
 ### Dry-Run (Default)
 

@@ -42,6 +42,8 @@ export interface BatchModifyOptions {
   onProgress?: (progress: BatchModifyProgress) => void;
   retry?: RetryOptions;
   sleep?: (ms: number) => Promise<void>;
+  /** When aborted, stops before starting the next wave (in-flight batches still finish). */
+  signal?: AbortSignal;
 }
 
 export interface BatchModifyResult {
@@ -52,6 +54,8 @@ export interface BatchModifyResult {
   succeededThreadIds: string[];
   /** Every message ID whose batch succeeded (includes slices of partially failed oversized threads). */
   succeededMessageIds: string[];
+  /** True if the signal aborted the run before every batch was attempted. */
+  cancelled: boolean;
 }
 
 export const GMAIL_BATCH_MODIFY_MAX_IDS = 1000;
@@ -495,8 +499,13 @@ export async function batchModifyThreads(
   const succeededMessageIds: string[] = [];
 
   const waves = chunkArray(batches, concurrency);
+  let cancelled = false;
 
   for (let waveIndex = 0; waveIndex < waves.length; waveIndex += 1) {
+    if (options.signal?.aborted) {
+      cancelled = true;
+      break;
+    }
     const wave = waves[waveIndex]!;
 
     await Promise.all(
@@ -573,5 +582,6 @@ export async function batchModifyThreads(
     failedThreadCount,
     succeededThreadIds,
     succeededMessageIds,
+    cancelled,
   };
 }

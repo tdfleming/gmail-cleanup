@@ -189,6 +189,8 @@ export interface ApplyOptions {
   batchDelayMs?: number;
   retry?: RetryOptions;
   sleep?: (ms: number) => Promise<void>;
+  /** Abort to stop after the in-flight batches; remaining rules are marked cancelled. */
+  signal?: AbortSignal;
   onEvent?: RunEventListener;
 }
 
@@ -242,6 +244,8 @@ export async function applyPlan(
 
     if (scan.error) {
       result = emptyResult(plan, 'failed', scan.error);
+    } else if (options.signal?.aborted) {
+      result = emptyResult(plan, 'cancelled');
     } else if (plan.targetThreadIds.length === 0) {
       result = emptyResult(plan, scan.threadIds.length === 0 ? 'no-matches' : 'skipped');
     } else {
@@ -264,12 +268,18 @@ export async function applyPlan(
             batchDelayMs: options.batchDelayMs,
             retry: options.retry,
             sleep: options.sleep,
+            signal: options.signal,
             onProgress: (progress) => options.onEvent?.({ type: 'apply-progress', index, plan, progress }),
           }
         );
 
-        const status: RuleStatus =
-          res.failedThreadCount === 0 ? 'ok' : res.modifiedMessages > 0 ? 'partial' : 'failed';
+        const status: RuleStatus = res.cancelled
+          ? 'cancelled'
+          : res.failedThreadCount === 0
+            ? 'ok'
+            : res.modifiedMessages > 0
+              ? 'partial'
+              : 'failed';
 
         result = {
           plan,

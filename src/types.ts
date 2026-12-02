@@ -26,7 +26,8 @@ export type RuleStatus =
   | 'partial'
   | 'failed'
   | 'no-matches'
-  | 'skipped';
+  | 'skipped'
+  | 'cancelled';
 
 export interface RuleExecutionResult {
   rule: CleanupRule;

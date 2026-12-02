@@ -1,7 +1,7 @@
 {
   "name": "gmail-cleanup",
   "version": "1.0.0",
-  "description": "Local TypeScript CLI tool to systematically clean up a Gmail inbox using the official Gmail REST API",
+  "description": "Local TypeScript CLI and terminal UI to systematically clean up a Gmail inbox using the official Gmail REST API",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
@@ -9,14 +9,19 @@
     "dry-run": "tsx src/index.ts --dry-run",
     "execute": "tsx src/index.ts --execute",
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --tsconfig tsconfig.test.json --test tests/*.test.ts tests/*.test.tsx",
+    "ui": "tsx src/tui/index.tsx"
   },
   "dependencies": {
-    "googleapis": "^148.0.0"
+    "googleapis": "^148.0.0",
+    "ink": "^8.0.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/react": "^19.3.3",
+    "ink-testing-library": "^4.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0"
   }

@@ -1,0 +1,48 @@
+import { authorize } from '../auth.js';
+import { saveRun, type RunRecord } from '../core/history.js';
+import { loadRules, type LoadRulesResult } from '../core/rulesStore.js';
+import type { ApplyOptions } from '../core/runner.js';
+import { createGmailClient, getAccountEmail, type GmailClient } from '../gmail.js';
+
+export interface ConnectOptions {
+  reauth: boolean;
+  onAuthUrl: (url: string) => void;
+  log: (message: string) => void;
+}
+
+/** Side effects the TUI depends on — injected so tests can use fakes. */
+export interface TuiServices {
+  loadRules: () => Promise<LoadRulesResult>;
+  connect: (options: ConnectOptions) => Promise<{ gmail: GmailClient; account: string }>;
+  saveRun: (record: RunRecord) => Promise<string>;
+  /** Extra options passed to applyPlan (tests use this to disable pacing delays). */
+  applyOptions?: Partial<ApplyOptions>;
+}
+
+export function createDefaultServices(): TuiServices {
+  return {
+    loadRules: () => loadRules(),
+    connect: async ({ reauth, onAuthUrl, log }) => {
+      const auth = await authorize({
+        reauth,
+        onAuthUrl: (url) => onAuthUrl(url),
+        log: (message) => log(message.trim()),
+      });
+      const gmail = createGmailClient(auth);
+      const account = await getAccountEmail(gmail);
+      return { gmail, account };
+    },
+    saveRun: (record) => saveRun(record),
+  };
+}
+
+/** Turns raw auth errors into something actionable. */
+export function describeAuthError(message: string): string {
+  if (/invalid_grant/i.test(message)) {
+    return 'Your saved Google sign-in has expired or was revoked. (Google expires sign-ins after 7 days while the OAuth app is in Testing mode.)';
+  }
+  if (/credentials\.json/i.test(message)) {
+    return message;
+  }
+  return `Could not connect to Gmail: ${message}`;
+}
