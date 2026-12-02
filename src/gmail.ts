@@ -111,7 +111,7 @@ const RETRYABLE_NETWORK_CODES = new Set([
   'ECONNREFUSED',
 ]);
 
-function getHttpStatus(err: unknown): number | undefined {
+export function getHttpStatus(err: unknown): number | undefined {
   if (!err || typeof err !== 'object') return undefined;
   const e = err as GaxiosLikeError;
   if (typeof e.response?.status === 'number') return e.response.status;

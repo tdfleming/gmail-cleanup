@@ -81,6 +81,7 @@ function fakeServices(gmail: GmailClient, overrides: Partial<TuiServices> = {}) 
       return `/tmp/history/${record.id}.json`;
     },
     saveRules: async (rules) => [...rules],
+    listRuns: async () => ({ runs: [], invalidFiles: [] }),
     applyOptions: { batchDelayMs: 0 },
     ...overrides,
   };

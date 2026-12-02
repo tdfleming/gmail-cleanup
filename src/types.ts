@@ -71,4 +71,8 @@ export interface CliOptions {
   concurrency: number;
   /** Print CLI usage help and exit. */
   help: boolean;
+  /** List recorded execute runs and exit. */
+  history: boolean;
+  /** Run ID (or "last") to undo. Previews unless `execute` is also set. */
+  undo?: string;
 }

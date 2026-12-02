@@ -1,5 +1,5 @@
 import { authorize } from '../auth.js';
-import { saveRun, type RunRecord } from '../core/history.js';
+import { listRuns, saveRun, type ListRunsResult, type RunRecord } from '../core/history.js';
 import { loadRules, saveRules, type LoadRulesResult } from '../core/rulesStore.js';
 import type { ApplyOptions } from '../core/runner.js';
 import { createGmailClient, getAccountEmail, type GmailClient } from '../gmail.js';
@@ -16,6 +16,7 @@ export interface TuiServices {
   loadRules: () => Promise<LoadRulesResult>;
   connect: (options: ConnectOptions) => Promise<{ gmail: GmailClient; account: string }>;
   saveRun: (record: RunRecord) => Promise<string>;
+  listRuns: () => Promise<ListRunsResult>;
   /** Validates and writes rules.json; returns the normalized rules. */
   saveRules: (rules: readonly CleanupRule[]) => Promise<CleanupRule[]>;
   /** Extra options passed to applyPlan (tests use this to disable pacing delays). */
@@ -36,6 +37,7 @@ export function createDefaultServices(): TuiServices {
       return { gmail, account };
     },
     saveRun: (record) => saveRun(record),
+    listRuns: () => listRuns(),
     saveRules: (rules) => saveRules(rules),
   };
 }

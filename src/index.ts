@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 import { authorize } from './auth.js';
 import { getHelpText, parseCliArgs } from './cli.js';
-import { createRunId, saveRun, type RunRecord } from './core/history.js';
+import { createRunId, listRuns, loadRun, saveRun, type RunRecord } from './core/history.js';
+import {
+  checkUndo,
+  describeRunChanges,
+  describeRunStatus,
+  formatTimestamp,
+  planUndo,
+  recordUndo,
+  undoRun,
+} from './core/undo.js';
 import { loadRules } from './core/rulesStore.js';
 import {
   applyPlan,
@@ -106,6 +115,88 @@ function createCliLogger(totalRules: number): (event: RunEvent) => void {
   };
 }
 
+async function printHistory(): Promise<void> {
+  const { runs, invalidFiles } = await listRuns();
+  if (runs.length === 0) {
+    console.log('No runs recorded yet. Runs are recorded when you execute changes.');
+  } else {
+    const rows = runs.map((r) => [r.id, formatTimestamp(r.startedAt), r.source, r.account, describeRunChanges(r), describeRunStatus(r)]);
+    const headers = ['Run ID', 'When', 'Source', 'Account', 'Changes', 'Status'];
+    const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i]!.length)));
+    const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i]!)).join('  ').trimEnd();
+    console.log(line(headers));
+    console.log(line(widths.map((w) => '─'.repeat(w))));
+    for (const row of rows) console.log(line(row));
+    console.log(`\nUndo a run with: npm start -- --undo <run-id>   (preview)  ·  npm run execute -- --undo <run-id>`);
+  }
+  for (const file of invalidFiles) {
+    console.warn(`Warning: could not read ${file}`);
+  }
+}
+
+async function resolveRun(idOrLast: string): Promise<RunRecord> {
+  if (idOrLast !== 'last') return loadRun(idOrLast);
+  const { runs } = await listRuns();
+  const run = runs.find((r) => !r.undoneAt);
+  if (!run) throw new Error('No runs to undo (none recorded, or all already undone).');
+  return run;
+}
+
+async function undo(idOrLast: string, execute: boolean, reauth: boolean): Promise<void> {
+  const run = await resolveRun(idOrLast);
+  console.log(`\nUndo run ${run.id}`);
+  console.log(`  Made: ${formatTimestamp(run.startedAt)} via ${run.source} on ${run.account}`);
+  console.log(`  Changes: ${describeRunChanges(run)}`);
+
+  const auth = await authorize({ reauth });
+  const gmail = createGmailClient(auth);
+  const account = await getAccountEmail(gmail);
+
+  const { blockers, warnings } = checkUndo(run, account);
+  for (const w of warnings) console.warn(`  ⚠ ${w}`);
+  if (blockers.length > 0) {
+    for (const b of blockers) console.error(`  ✗ ${b}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log('\n  Will restore:');
+  for (const op of planUndo(run)) {
+    const verb =
+      op.removeLabelIds.includes('TRASH') && op.addLabelIds.includes('INBOX')
+        ? 'move out of Trash back to the Inbox'
+        : op.removeLabelIds.includes('TRASH')
+          ? 'move out of Trash (they were not in the Inbox)'
+          : 'move back to the Inbox';
+    console.log(`    ${fmt(op.messageIds.length).padStart(7)} message(s) from ${op.ruleName}: ${verb}`);
+  }
+
+  if (!execute) {
+    console.log('\nDry-run: nothing changed. Re-run with --execute (npm run execute -- --undo …) to restore.');
+    return;
+  }
+
+  console.log('');
+  const result = await undoRun(gmail, run, {
+    onProgress: (p) => process.stdout.write(`\r  Restoring... ${fmt(p.processedMessages)}/${fmt(p.totalMessages)} messages`),
+  });
+  process.stdout.write('\n');
+
+  try {
+    await saveRun(recordUndo(run, result));
+  } catch (err) {
+    console.error(`Warning: restored messages but could not update run history: ${(err as Error).message}`);
+  }
+
+  console.log(`\n  Restored: ${fmt(result.restoredMessages)} message(s)`);
+  if (result.goneMessages > 0) console.log(`  Already permanently deleted: ${fmt(result.goneMessages)}`);
+  if (result.failedMessages > 0) {
+    console.error(`  Failed: ${fmt(result.failedMessages)} — run the same command again to retry.`);
+    for (const e of result.errors.slice(0, 3)) console.error(`    - ${e}`);
+    process.exitCode = 1;
+  }
+}
+
 async function main(): Promise<void> {
   let options;
   try {
@@ -118,6 +209,16 @@ async function main(): Promise<void> {
 
   if (options.help) {
     console.log(getHelpText());
+    return;
+  }
+
+  if (options.history) {
+    await printHistory();
+    return;
+  }
+
+  if (options.undo) {
+    await undo(options.undo, options.execute, options.reauth);
     return;
   }
 

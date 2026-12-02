@@ -27,6 +27,15 @@ export interface RunHistoryEntry {
 
 export type RunSource = 'cli' | 'tui';
 
+export interface UndoSummary {
+  at: string;
+  restoredMessages: number;
+  /** Messages Gmail no longer has (e.g. trash permanently deleted after 30 days). */
+  goneMessages: number;
+  failedMessages: number;
+  cancelled: boolean;
+}
+
 export interface RunRecord {
   version: number;
   id: string;
@@ -35,8 +44,22 @@ export interface RunRecord {
   startedAt: string;
   finishedAt: string;
   entries: RunHistoryEntry[];
-  /** Set once the run has been undone. */
+  /** Set once the run has been fully undone (no failures, not cancelled). */
   undoneAt?: string;
+  /** Outcome of the most recent undo attempt (present even if it was partial). */
+  lastUndo?: UndoSummary;
+}
+
+function isUndoSummary(value: unknown): value is UndoSummary {
+  if (!value || typeof value !== 'object') return false;
+  const u = value as Partial<UndoSummary>;
+  return (
+    typeof u.at === 'string' &&
+    typeof u.restoredMessages === 'number' &&
+    typeof u.goneMessages === 'number' &&
+    typeof u.failedMessages === 'number' &&
+    typeof u.cancelled === 'boolean'
+  );
 }
 
 export function createRunId(date: Date = new Date()): string {
@@ -71,6 +94,7 @@ function isRunRecord(value: unknown): value is RunRecord {
     typeof r.startedAt === 'string' &&
     typeof r.finishedAt === 'string' &&
     (r.undoneAt === undefined || typeof r.undoneAt === 'string') &&
+    (r.lastUndo === undefined || isUndoSummary(r.lastUndo)) &&
     Array.isArray(r.entries) &&
     r.entries.every(
       (e) =>

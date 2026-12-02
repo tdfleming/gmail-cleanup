@@ -2,11 +2,13 @@ import { Box, Text, useApp, useInput, useWindowSize } from 'ink';
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { createRunId, type RunRecord } from '../core/history.js';
 import { applyPlan, scanRules } from '../core/runner.js';
+import { recordUndo, undoRun } from '../core/undo.js';
 import { fetchMessagePreviews, listMatchingMessages, type GmailClient } from '../gmail.js';
 import { Header, KeyHints, type KeyHint } from './components.js';
 import { Confirm } from './screens/Confirm.js';
 import { Done, summaryText } from './screens/Done.js';
 import { Executing } from './screens/Executing.js';
+import { History, UndoConfirm, UndoDone, Undoing } from './screens/History.js';
 import { Home } from './screens/Home.js';
 import { Review } from './screens/Review.js';
 import { RuleEditor } from './screens/RuleEditor.js';
@@ -45,6 +47,10 @@ const SUBTITLES: Record<TuiState['phase'], string> = {
   review: 'review threads',
   rules: 'edit rules',
   'rule-edit': 'edit rule',
+  history: 'history',
+  'undo-confirm': 'confirm undo',
+  undoing: 'undoing',
+  'undo-done': 'undo finished',
   confirm: 'confirm',
   executing: 'applying changes',
   done: 'finished',
@@ -61,6 +67,7 @@ function hintsFor(state: TuiState): KeyHint[] {
         { keys: 'a', label: 'all/none' },
         { keys: 'enter', label: 'scan' },
         { keys: 'e', label: 'edit rules' },
+        { keys: 'h', label: 'history' },
         help,
         quit,
       ];
@@ -129,6 +136,25 @@ function hintsFor(state: TuiState): KeyHint[] {
     }
     case 'done':
       return [{ keys: 'enter', label: 'start over' }, help, quit];
+    case 'history':
+      return [
+        { keys: '↑↓', label: 'move' },
+        ...(state.history?.runs.length ? [{ keys: 'u', label: 'undo run…' }] : []),
+        { keys: 'esc', label: 'back' },
+        help,
+        quit,
+      ];
+    case 'undo-confirm':
+      return state.undo?.check.blockers.length
+        ? [{ keys: 'esc', label: 'back' }]
+        : [
+            { keys: 'y', label: 'undo' },
+            { keys: 'n/esc', label: 'back' },
+          ];
+    case 'undoing':
+      return [{ keys: 'ctrl+c', label: 'stop after current batch' }];
+    case 'undo-done':
+      return [{ keys: 'enter', label: 'back to history' }, quit];
     case 'auth-error':
       return [{ keys: 'r', label: 'sign in again' }, quit];
     case 'fatal':
@@ -147,6 +173,7 @@ const HELP_SECTIONS: Array<[string, Array<[string, string]>]> = [
       ['a', 'Select all / none'],
       ['enter', 'Scan the selected rules (read-only)'],
       ['e', 'Edit rules'],
+      ['h', 'Run history and undo'],
       ['R', 'Sign in again / switch Google account'],
     ],
   ],
@@ -177,6 +204,12 @@ const HELP_SECTIONS: Array<[string, Array<[string, string]>]> = [
       ['shift+↑↓ K J', 'Move a rule up/down (order matters)'],
       ['d', 'Delete (asks first)'],
       ['ctrl+t', 'In the editor: test the query against Gmail'],
+    ],
+  ],
+  [
+    'History',
+    [
+      ['u', 'Undo the highlighted run (asks first; safe to repeat if it stops partway)'],
     ],
   ],
   [
@@ -262,6 +295,16 @@ export function App({ services }: { services: TuiServices }) {
       })
       .catch((err: unknown) => dispatch({ type: 'fatal', message: (err as Error).message }));
   }, [services, connect]);
+
+  // Load run history when the history screen opens.
+  const historyLoading = state.phase === 'history' && state.history?.loading;
+  useEffect(() => {
+    if (!historyLoading) return;
+    services
+      .listRuns()
+      .then(({ runs, invalidFiles }) => dispatch({ type: 'history-loaded', runs, invalidFiles }))
+      .catch((err: unknown) => dispatch({ type: 'history-failed', message: (err as Error).message }));
+  }, [historyLoading, services]);
 
   // Persist rules.json whenever the user edits rules (writes are queued in order).
   useEffect(() => {
@@ -418,6 +461,40 @@ export function App({ services }: { services: TuiServices }) {
     })();
   };
 
+  const startUndo = () => {
+    const gmail = gmailRef.current;
+    const run = state.undo?.run;
+    if (!gmail || !run || busyRef.current || (state.undo?.check.blockers.length ?? 1) > 0) return;
+    busyRef.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    dispatch({ type: 'undo-start' });
+
+    void (async () => {
+      try {
+        const result = await undoRun(gmail, run, {
+          batchDelayMs: services.applyOptions?.batchDelayMs,
+          batchSize: services.applyOptions?.batchSize,
+          signal: controller.signal,
+          onProgress: (progress) => dispatch({ type: 'undo-progress', progress }),
+        });
+        const record = recordUndo(run, result);
+        let saveError: string | undefined;
+        try {
+          await services.saveRun(record);
+        } catch (err) {
+          saveError = (err as Error).message;
+        }
+        dispatch({ type: 'undo-complete', result, record, saveError });
+      } catch (err) {
+        dispatch({ type: 'fatal', message: `Undo failed: ${(err as Error).message}` });
+      } finally {
+        abortRef.current = null;
+        busyRef.current = false;
+      }
+    })();
+  };
+
   const quit = () => {
     const summary = state.phase === 'done' ? summaryText(state) : undefined;
     // Let any pending rules.json write finish before exiting.
@@ -497,11 +574,16 @@ export function App({ services }: { services: TuiServices }) {
         dispatch({ type: 'cancel-requested' });
         return;
       }
+      if (state.phase === 'undoing' && !state.undo?.cancelling) {
+        abortRef.current?.abort();
+        dispatch({ type: 'undo-cancel-requested' });
+        return;
+      }
       quit();
       return;
     }
 
-    const busy = state.phase === 'scanning' || state.phase === 'executing';
+    const busy = state.phase === 'scanning' || state.phase === 'executing' || state.phase === 'undoing';
 
     if (input === '?' && !busy) {
       dispatch({ type: 'toggle-help' });
@@ -535,6 +617,20 @@ export function App({ services }: { services: TuiServices }) {
         else if (key.return || input === 's') startScan();
         else if (input === 'R') connect(true);
         else if (input === 'e') dispatch({ type: 'rules-open' });
+        else if (input === 'h') dispatch({ type: 'history-open' });
+        break;
+      case 'history':
+        if (key.upArrow || input === 'k') dispatch({ type: 'history-cursor', delta: -1 });
+        else if (key.downArrow || input === 'j') dispatch({ type: 'history-cursor', delta: 1 });
+        else if (input === 'u') dispatch({ type: 'undo-request', now: new Date() });
+        else if (key.escape) dispatch({ type: 'back' });
+        break;
+      case 'undo-confirm':
+        if (input === 'y') startUndo();
+        else if (input === 'n' || key.escape) dispatch({ type: 'back' });
+        break;
+      case 'undo-done':
+        if (key.return || key.escape) dispatch({ type: 'back' });
         break;
       case 'results':
         if (input === 'x') dispatch({ type: 'confirm' });
@@ -572,6 +668,18 @@ export function App({ services }: { services: TuiServices }) {
       break;
     case 'rule-edit':
       body = <RuleEditor state={state} />;
+      break;
+    case 'history':
+      body = <History state={state} />;
+      break;
+    case 'undo-confirm':
+      body = <UndoConfirm state={state} />;
+      break;
+    case 'undoing':
+      body = <Undoing state={state} />;
+      break;
+    case 'undo-done':
+      body = <UndoDone state={state} />;
       break;
     case 'confirm':
       body = <Confirm state={state} />;

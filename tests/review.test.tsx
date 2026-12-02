@@ -96,6 +96,7 @@ function setup(opts: { promoThreads: number; archiveOverlap?: number }) {
       return `/tmp/${record.id}.json`;
     },
     saveRules: async (rules) => [...rules],
+    listRuns: async () => ({ runs: [], invalidFiles: [] }),
     applyOptions: { batchDelayMs: 0 },
   };
 

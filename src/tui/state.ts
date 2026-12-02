@@ -1,4 +1,6 @@
+import type { RunRecord } from '../core/history.js';
 import { planRun, type RuleApplyResult, type RulePlan, type RuleScan, type RunEvent } from '../core/runner.js';
+import { checkUndo, type UndoCheck, type UndoProgress, type UndoResult } from '../core/undo.js';
 import type { BatchModifyProgress } from '../gmail.js';
 import type { CleanupRule, ThreadPreview } from '../types.js';
 import {
@@ -43,6 +45,10 @@ export type Phase =
   | 'review'
   | 'rules'
   | 'rule-edit'
+  | 'history'
+  | 'undo-confirm'
+  | 'undoing'
+  | 'undo-done'
   | 'confirm'
   | 'executing'
   | 'done';
@@ -80,6 +86,25 @@ export interface TuiState {
   /** Last version successfully written to rules.json. */
   savedRulesVersion: number;
   rulesSaveError?: string;
+  history?: HistoryState;
+  undo?: UndoState;
+}
+
+export interface HistoryState {
+  runs: RunRecord[];
+  invalidFiles: string[];
+  cursor: number;
+  loading: boolean;
+  error?: string;
+}
+
+export interface UndoState {
+  run: RunRecord;
+  check: UndoCheck;
+  progress?: UndoProgress;
+  result?: UndoResult;
+  cancelling: boolean;
+  saveError?: string;
 }
 
 export interface ReviewState {
@@ -134,6 +159,15 @@ export type Action =
   | { type: 'toggle-load-all' }
   | { type: 'meta-loaded'; previews: readonly ThreadPreview[] }
   | { type: 'review-set-shown'; excluded: boolean }
+  | { type: 'history-open' }
+  | { type: 'history-loaded'; runs: RunRecord[]; invalidFiles: string[] }
+  | { type: 'history-failed'; message: string }
+  | { type: 'history-cursor'; delta: number }
+  | { type: 'undo-request'; now: Date }
+  | { type: 'undo-start' }
+  | { type: 'undo-progress'; progress: UndoProgress }
+  | { type: 'undo-cancel-requested' }
+  | { type: 'undo-complete'; result: UndoResult; record: RunRecord; saveError?: string }
   | { type: 'review-toggle-sender' }
   /** esc on the thread list: clears an active filter first, otherwise goes back. */
   | { type: 'review-escape' }
@@ -540,6 +574,11 @@ export function reducer(state: TuiState, action: Action): TuiState {
           return { ...state, phase: 'results' };
         case 'review':
           return { ...state, phase: 'results', cursor: state.review?.ruleIndex ?? 0, review: undefined };
+        case 'history':
+          return { ...state, phase: 'home', history: state.history && { ...state.history, loading: false } };
+        case 'undo-confirm':
+        case 'undo-done':
+          return { ...state, phase: 'history', undo: undefined };
         case 'rules':
           if (state.rulesScreen?.confirmDelete) {
             return { ...state, rulesScreen: { ...state.rulesScreen, confirmDelete: false } };
@@ -721,6 +760,69 @@ export function reducer(state: TuiState, action: Action): TuiState {
 
     case 'editor-input':
       return editorInput(state, action.input, action.key);
+
+    case 'history-open':
+      if (state.phase !== 'home') return state;
+      return {
+        ...state,
+        phase: 'history',
+        history: { runs: state.history?.runs ?? [], invalidFiles: [], cursor: 0, loading: true },
+      };
+
+    case 'history-loaded':
+      if (!state.history) return state;
+      return {
+        ...state,
+        history: {
+          ...state.history,
+          runs: action.runs,
+          invalidFiles: action.invalidFiles,
+          loading: false,
+          error: undefined,
+          cursor: Math.min(state.history.cursor, Math.max(0, action.runs.length - 1)),
+        },
+      };
+
+    case 'history-failed':
+      return state.history ? { ...state, history: { ...state.history, loading: false, error: action.message } } : state;
+
+    case 'history-cursor': {
+      if (!state.history || state.history.runs.length === 0) return state;
+      const cursor = Math.max(0, Math.min(state.history.runs.length - 1, state.history.cursor + action.delta));
+      return { ...state, history: { ...state.history, cursor } };
+    }
+
+    case 'undo-request': {
+      if (state.phase !== 'history' || !state.history) return state;
+      const run = state.history.runs[state.history.cursor];
+      if (!run) return state;
+      return {
+        ...state,
+        phase: 'undo-confirm',
+        undo: { run, check: checkUndo(run, state.account ?? '', action.now), cancelling: false },
+      };
+    }
+
+    case 'undo-start':
+      if (state.phase !== 'undo-confirm' || !state.undo || state.undo.check.blockers.length > 0) return state;
+      return { ...state, phase: 'undoing' };
+
+    case 'undo-progress':
+      return state.undo ? { ...state, undo: { ...state.undo, progress: action.progress } } : state;
+
+    case 'undo-cancel-requested':
+      return state.phase === 'undoing' && state.undo ? { ...state, undo: { ...state.undo, cancelling: true } } : state;
+
+    case 'undo-complete': {
+      if (!state.undo) return state;
+      const runs = state.history?.runs.map((r) => (r.id === action.record.id ? action.record : r)) ?? [];
+      return {
+        ...state,
+        phase: 'undo-done',
+        undo: { ...state.undo, run: action.record, result: action.result, saveError: action.saveError },
+        history: state.history ? { ...state.history, runs } : state.history,
+      };
+    }
 
     case 'review-set-shown': {
       const plan = reviewPlan(state);

@@ -62,6 +62,8 @@ Opens a full-screen terminal app:
 - `space` enables or disables a rule, `shift+↑↓` (or `K`/`J`) reorders, and `d` deletes after asking.
 - Every change is validated with the same checks the CLI uses and saved to `rules.json` immediately.
 
+**History & undo:** press `h` on the home screen to see past runs (from the TUI or the CLI). `u` undoes the highlighted run after a confirmation that shows exactly what will be restored.
+
 If your Google sign-in has expired, the TUI says so and `r` signs you in again. Press `?` anytime for the keyboard shortcuts.
 
 ### CLI
@@ -82,6 +84,23 @@ Explicitly pass `--execute` (or run `npm run execute`) to apply actions:
 
 ```bash
 npm run execute
+```
+
+### History & Undo
+
+Every execute run is recorded in `.gmail-cleanup/history/`. Undo restores the state from before the run:
+- **Trashed messages** come out of Trash.
+- **The Inbox** gets back only the messages that were in it before the run.
+- **Order:** rules are reversed newest-first.
+- **Safety checks:** undo is refused for a different signed-in account or a run that's already undone.
+- **Deleted trash:** Gmail permanently deletes trash after 30 days. Those messages are skipped and reported, and the rest are still restored.
+- **Retries:** if an undo stops partway, running it again is safe.
+
+```bash
+npm start -- --history              # list runs (no sign-in needed)
+npm start -- --undo last            # preview undoing the most recent run
+npm run execute -- --undo last      # undo it
+npm run execute -- --undo <run-id>  # undo a specific run
 ```
 
 ### Additional CLI Options

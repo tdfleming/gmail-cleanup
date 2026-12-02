@@ -165,6 +165,7 @@ function setup(opts: { failSave?: boolean } = {}) {
     loadRules: async () => ({ rules: RULES, created: false, filePath: 'rules.json' }),
     connect: async () => ({ gmail, account: 'me@example.com' }),
     saveRun: async () => 'x',
+    listRuns: async () => ({ runs: [], invalidFiles: [] }),
     saveRules: async (rules) => {
       if (opts.failSave) throw new Error('disk full');
       const normalized = validateRules(rules);
