@@ -48,9 +48,14 @@ Opens a full-screen terminal app:
 
 1. **Select rules**: all enabled rules start checked. `space` toggles one for this session (it doesn't change `rules.json`), `a` selects all or none.
 2. **Scan** (`enter`): read-only. A live table fills in matched, will-modify, and skipped counts per rule. Use `↑↓` to see each rule's query and sample subjects.
-3. **Confirm** (`x`): shows exactly how many threads and messages will be trashed or archived. Press `y` to apply, `n`/`esc` to go back.
-4. **Execute**: per-rule progress bars. `Ctrl+C` stops after the current batch, and the work already done is still recorded in history.
-5. **Done**: summary table and the run ID. The summary is reprinted to your terminal when you quit.
+3. **Review threads** (`enter` on a rule, optional): browse every thread the rule will touch (date, sender, subject, unread marker, snippet). Details load 50 threads at a time as you scroll.
+   - `space` keeps or includes a thread, and `f` does the same for every loaded thread from that sender.
+   - `/` filters by subject or sender. `a`/`n` include or keep everything shown (only the matches while filtering).
+   - `L` loads details for all threads, so filters cover all of them.
+   - Kept threads are left out of execute. `[~]` marks a thread you kept from this rule that a later rule will still modify.
+4. **Confirm** (`x`): shows exactly how many threads and messages will be trashed or archived. Press `y` to apply, `n`/`esc` to go back.
+5. **Execute**: per-rule progress bars. `Ctrl+C` stops after the current batch, and the work already done is still recorded in history.
+6. **Done**: summary table and the run ID. The summary is reprinted to your terminal when you quit.
 
 If your Google sign-in has expired, the TUI says so and `r` signs you in again. Press `?` anytime for the keyboard shortcuts.
 

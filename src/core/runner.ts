@@ -28,6 +28,8 @@ export interface RuleScan {
 export interface RulePlan {
   rule: CleanupRule;
   scan: RuleScan;
+  /** Matched threads not already handled by an earlier rule (includes user-excluded ones). */
+  candidateThreadIds: string[];
   targetThreadIds: string[];
   /** Threads already handled by an earlier rule in this run. */
   duplicateCount: number;
@@ -90,18 +92,30 @@ export function planRun(scans: readonly RuleScan[], options: PlanOptions = {}): 
   return scans.map((scan) => {
     const { rule } = scan;
     if (scan.error) {
-      return { rule, scan, targetThreadIds: [], duplicateCount: 0, excludedCount: 0, limitedCount: 0 };
+      return {
+        rule,
+        scan,
+        candidateThreadIds: [],
+        targetThreadIds: [],
+        duplicateCount: 0,
+        excludedCount: 0,
+        limitedCount: 0,
+      };
     }
 
     const excluded = options.exclusions?.get(rule.name);
     let duplicateCount = 0;
     let excludedCount = 0;
+    const candidateThreadIds: string[] = [];
     const eligible: string[] = [];
 
     for (const id of scan.threadIds) {
       if (toTrash.has(id) || (rule.action === 'archive' && toArchive.has(id))) {
         duplicateCount += 1;
-      } else if (excluded?.has(id)) {
+        continue;
+      }
+      candidateThreadIds.push(id);
+      if (excluded?.has(id)) {
         excludedCount += 1;
       } else {
         eligible.push(id);
@@ -115,6 +129,7 @@ export function planRun(scans: readonly RuleScan[], options: PlanOptions = {}): 
     return {
       rule,
       scan,
+      candidateThreadIds,
       targetThreadIds,
       duplicateCount,
       excludedCount,

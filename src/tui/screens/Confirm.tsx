@@ -1,10 +1,11 @@
 import { Box, Text } from 'ink';
 import { ActionBadge, Cell, fmt } from '../components.js';
-import { planMessageCount, planTotals, type TuiState } from '../state.js';
+import { keptSummary, planMessageCount, planTotals, type TuiState } from '../state.js';
 
 export function Confirm({ state }: { state: TuiState }) {
   const totals = planTotals(state.plans);
   const plans = state.plans.filter((p) => p.targetThreadIds.length > 0);
+  const kept = keptSummary(state);
 
   return (
     <Box flexDirection="column" borderStyle="double" borderColor="red" paddingX={1}>
@@ -42,6 +43,15 @@ export function Confirm({ state }: { state: TuiState }) {
               Archive {fmt(totals.archiveThreads)} thread(s)
             </Text>{' '}
             ({fmt(totals.archiveMessages)} messages).
+          </Text>
+        )}
+        {kept.untouched > 0 && (
+          <Text color="green">{fmt(kept.untouched)} thread(s) you chose to keep will not be touched.</Text>
+        )}
+        {kept.handledLater > 0 && (
+          <Text color="yellow">
+            {fmt(kept.handledLater)} thread(s) you kept from one rule will still be modified by a later rule (included in
+            the counts above).
           </Text>
         )}
         <Text dimColor>This run will be recorded in history so it can be undone.</Text>

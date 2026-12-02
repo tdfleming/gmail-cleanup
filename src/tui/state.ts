@@ -1,6 +1,9 @@
 import { planRun, type RuleApplyResult, type RulePlan, type RuleScan, type RunEvent } from '../core/runner.js';
 import type { BatchModifyProgress } from '../gmail.js';
-import type { CleanupRule } from '../types.js';
+import type { CleanupRule, ThreadPreview } from '../types.js';
+
+/** Thread metadata is fetched in pages of this many threads. */
+export const REVIEW_PAGE_SIZE = 50;
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'error';
 
@@ -25,6 +28,7 @@ export type Phase =
   | 'home'
   | 'scanning'
   | 'results'
+  | 'review'
   | 'confirm'
   | 'executing'
   | 'done';
@@ -50,6 +54,22 @@ export interface TuiState {
   startedAt?: number;
   finishedAt?: number;
   showHelp: boolean;
+  /** Rule name → thread IDs the user chose to keep (not modify). Cleared when returning home. */
+  exclusions: Map<string, Set<string>>;
+  /** Lazily loaded thread metadata (subject/from/date/snippet), keyed by thread ID. */
+  threadMeta: Map<string, ThreadPreview>;
+  review?: ReviewState;
+}
+
+export interface ReviewState {
+  /** Index into rows/plans of the rule being reviewed. */
+  ruleIndex: number;
+  /** Index into reviewRows(state). */
+  cursor: number;
+  filter: string;
+  editingFilter: boolean;
+  /** Keep fetching metadata until every candidate thread is loaded. */
+  loadAll: boolean;
 }
 
 export type Action =
@@ -78,7 +98,20 @@ export type Action =
       historyPath?: string;
       historyError?: string;
     }
-  | { type: 'toggle-help' };
+  | { type: 'toggle-help' }
+  | { type: 'open-review' }
+  | { type: 'review-cursor'; delta?: number; to?: 'start' | 'end' }
+  | { type: 'toggle-thread' }
+  | { type: 'set-excluded'; threadIds: readonly string[]; excluded: boolean }
+  | { type: 'filter-edit' }
+  | { type: 'filter-text'; text: string }
+  /** Appends to / deletes from the current filter (reducer-side, so rapid keystrokes aren't lost). */
+  | { type: 'filter-append'; text: string }
+  | { type: 'filter-backspace' }
+  | { type: 'filter-done' }
+  | { type: 'filter-clear' }
+  | { type: 'toggle-load-all' }
+  | { type: 'meta-loaded'; previews: readonly ThreadPreview[] };
 
 export const initialState: TuiState = {
   phase: 'loading',
@@ -90,7 +123,118 @@ export const initialState: TuiState = {
   plans: [],
   cancelling: false,
   showHelp: false,
+  exclusions: new Map(),
+  threadMeta: new Map(),
 };
+
+/** Extracts the email address from a From header, lowercased, for grouping by sender. */
+export function senderKey(from: string | undefined): string | undefined {
+  if (!from) return undefined;
+  const address = from.match(/<([^>]+)>/)?.[1] ?? from;
+  return address.trim().toLowerCase() || undefined;
+}
+
+/** Display name from a From header ("Shop <a@b>" → "Shop"), falling back to the address. */
+export function senderLabel(from: string | undefined): string {
+  if (!from) return '';
+  const name = from
+    .replace(/<[^>]*>/, '')
+    .trim()
+    .replace(/^"(.*)"$/, '$1')
+    .trim();
+  return name || senderKey(from) || from;
+}
+
+export function matchesFilter(meta: ThreadPreview | undefined, filter: string): boolean {
+  if (!filter) return true;
+  if (!meta) return false;
+  const needle = filter.toLowerCase();
+  return meta.subject.toLowerCase().includes(needle) || (meta.from?.toLowerCase().includes(needle) ?? false);
+}
+
+export function reviewPlan(state: TuiState): RulePlan | undefined {
+  return state.review ? state.plans[state.review.ruleIndex] : undefined;
+}
+
+/** Thread IDs shown on the review screen (all candidates, or loaded ones matching the filter). */
+export function reviewRows(state: TuiState): string[] {
+  const plan = reviewPlan(state);
+  if (!plan || !state.review) return [];
+  const { filter } = state.review;
+  if (!filter) return plan.candidateThreadIds;
+  return plan.candidateThreadIds.filter((id) => matchesFilter(state.threadMeta.get(id), filter));
+}
+
+export function isExcluded(state: TuiState, ruleName: string, threadId: string): boolean {
+  return state.exclusions.get(ruleName)?.has(threadId) ?? false;
+}
+
+/** Scroll window that keeps the cursor roughly centered. */
+export function reviewViewport(cursor: number, total: number, visible: number): { start: number; end: number } {
+  const size = Math.max(1, visible);
+  const start = Math.max(0, Math.min(cursor - Math.floor(size / 2), total - size));
+  return { start, end: Math.min(total, start + size) };
+}
+
+/**
+ * For threads excluded from the rule at `ruleIndex`: which later rule (if any) will still modify them.
+ */
+export function laterHandlers(state: TuiState, ruleIndex: number): Map<string, RulePlan> {
+  const handlers = new Map<string, RulePlan>();
+  const excluded = state.exclusions.get(state.plans[ruleIndex]?.rule.name ?? '');
+  if (!excluded || excluded.size === 0) return handlers;
+  for (const plan of state.plans.slice(ruleIndex + 1)) {
+    for (const id of plan.targetThreadIds) {
+      if (excluded.has(id) && !handlers.has(id)) handlers.set(id, plan);
+    }
+  }
+  return handlers;
+}
+
+export interface KeptSummary {
+  /** Kept threads no rule will modify. */
+  untouched: number;
+  /** Kept from one rule but still modified by a later rule. */
+  handledLater: number;
+}
+
+export function keptSummary(state: TuiState): KeptSummary {
+  const kept = new Set<string>();
+  for (const ids of state.exclusions.values()) for (const id of ids) kept.add(id);
+  const targeted = new Set(state.plans.flatMap((p) => p.targetThreadIds));
+  let handledLater = 0;
+  for (const id of kept) if (targeted.has(id)) handledLater += 1;
+  return { untouched: kept.size - handledLater, handledLater };
+}
+
+function withExclusions(
+  state: TuiState,
+  ruleName: string,
+  threadIds: readonly string[],
+  excluded: boolean
+): TuiState {
+  if (threadIds.length === 0) return state;
+  const exclusions = new Map(state.exclusions);
+  const set = new Set(exclusions.get(ruleName));
+  for (const id of threadIds) {
+    if (excluded) set.add(id);
+    else set.delete(id);
+  }
+  if (set.size > 0) exclusions.set(ruleName, set);
+  else exclusions.delete(ruleName);
+  return {
+    ...state,
+    exclusions,
+    plans: planRun(
+      state.plans.map((p) => p.scan),
+      { exclusions }
+    ),
+  };
+}
+
+function withReview(state: TuiState, patch: Partial<ReviewState>): TuiState {
+  return state.review ? { ...state, review: { ...state.review, ...patch } } : state;
+}
 
 export function isSelectable(rule: CleanupRule): boolean {
   return rule.enabled !== false;
@@ -268,7 +412,7 @@ export function reducer(state: TuiState, action: Action): TuiState {
       return applyRunEvent(state, action.event);
 
     case 'scan-complete':
-      return { ...state, phase: 'results', plans: planRun(action.scans) };
+      return { ...state, phase: 'results', plans: planRun(action.scans, { exclusions: state.exclusions }) };
 
     case 'confirm': {
       if (state.phase !== 'results') return state;
@@ -282,9 +426,19 @@ export function reducer(state: TuiState, action: Action): TuiState {
       switch (state.phase) {
         case 'confirm':
           return { ...state, phase: 'results' };
+        case 'review':
+          return { ...state, phase: 'results', cursor: state.review?.ruleIndex ?? 0, review: undefined };
         case 'results':
         case 'done':
-          return { ...state, phase: 'home', cursor: 0, rows: [], plans: [], cancelling: false };
+          return {
+            ...state,
+            phase: 'home',
+            cursor: 0,
+            rows: [],
+            plans: [],
+            cancelling: false,
+            exclusions: new Map(),
+          };
         default:
           return state;
       }
@@ -314,5 +468,68 @@ export function reducer(state: TuiState, action: Action): TuiState {
 
     case 'toggle-help':
       return { ...state, showHelp: !state.showHelp };
+
+    case 'open-review': {
+      if (state.phase !== 'results') return state;
+      const plan = state.plans[state.cursor];
+      if (!plan || plan.candidateThreadIds.length === 0) return state;
+      return {
+        ...state,
+        phase: 'review',
+        review: { ruleIndex: state.cursor, cursor: 0, filter: '', editingFilter: false, loadAll: false },
+      };
+    }
+
+    case 'review-cursor': {
+      if (!state.review) return state;
+      const total = reviewRows(state).length;
+      if (total === 0) return state;
+      let cursor = state.review.cursor + (action.delta ?? 0);
+      if (action.to === 'start') cursor = 0;
+      if (action.to === 'end') cursor = total - 1;
+      cursor = Math.max(0, Math.min(total - 1, cursor));
+      return cursor === state.review.cursor ? state : withReview(state, { cursor });
+    }
+
+    case 'toggle-thread': {
+      const plan = reviewPlan(state);
+      const id = reviewRows(state)[state.review?.cursor ?? 0];
+      if (!plan || !id) return state;
+      return withExclusions(state, plan.rule.name, [id], !isExcluded(state, plan.rule.name, id));
+    }
+
+    case 'set-excluded': {
+      const plan = reviewPlan(state);
+      if (!plan) return state;
+      return withExclusions(state, plan.rule.name, action.threadIds, action.excluded);
+    }
+
+    case 'filter-edit':
+      return withReview(state, { editingFilter: true });
+
+    case 'filter-text':
+      return withReview(state, { filter: action.text, cursor: 0 });
+
+    case 'filter-append':
+      return state.review ? withReview(state, { filter: state.review.filter + action.text, cursor: 0 }) : state;
+
+    case 'filter-backspace':
+      return state.review ? withReview(state, { filter: state.review.filter.slice(0, -1), cursor: 0 }) : state;
+
+    case 'filter-done':
+      return withReview(state, { editingFilter: false });
+
+    case 'filter-clear':
+      return withReview(state, { filter: '', editingFilter: false, cursor: 0 });
+
+    case 'toggle-load-all':
+      return withReview(state, { loadAll: !state.review?.loadAll });
+
+    case 'meta-loaded': {
+      if (action.previews.length === 0) return state;
+      const threadMeta = new Map(state.threadMeta);
+      for (const preview of action.previews) threadMeta.set(preview.id, preview);
+      return { ...state, threadMeta };
+    }
   }
 }

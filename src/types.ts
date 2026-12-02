@@ -18,6 +18,13 @@ export interface ThreadPreview {
   subject: string;
   from?: string;
   date?: string;
+  /** Plain-text excerpt of the message body (HTML entities decoded). */
+  snippet?: string;
+  unread?: boolean;
+  /** Number of matched messages in the thread. */
+  messageCount?: number;
+  /** Set when metadata could not be fetched. */
+  error?: string;
 }
 
 export type RuleStatus =

@@ -376,6 +376,77 @@ export async function fetchThreadPreviews(
   });
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** Decodes the HTML entities Gmail uses in message snippets. */
+export function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] === '#') {
+      const code = entity[1]?.toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return HTML_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
+export interface MessagePreviewRequest {
+  threadId: string;
+  /** A matched message in the thread whose headers represent it. */
+  messageId: string;
+  messageCount: number;
+}
+
+/**
+ * Fetches Subject/From/Date, snippet and unread state for one message per thread.
+ * Uses messages.get (5 quota units) rather than threads.get (10 units).
+ * Never throws: failures become previews with `error` set.
+ */
+export async function fetchMessagePreviews(
+  gmail: GmailClient,
+  requests: readonly MessagePreviewRequest[],
+  options: { concurrency?: number; retry?: RetryOptions } = {}
+): Promise<ThreadPreview[]> {
+  return runWithConcurrency(requests, options.concurrency ?? 5, async (req) => {
+    try {
+      const response = await withRetry(
+        () =>
+          gmail.users.messages.get({
+            userId: 'me',
+            id: req.messageId,
+            format: 'metadata',
+            metadataHeaders: ['Subject', 'From', 'Date'],
+          }),
+        options.retry
+      );
+      const headers = response.data.payload?.headers;
+      return {
+        id: req.threadId,
+        subject: getHeaderValue(headers, 'Subject') ?? '(No Subject)',
+        from: getHeaderValue(headers, 'From'),
+        date: getHeaderValue(headers, 'Date'),
+        snippet: response.data.snippet ? decodeHtmlEntities(response.data.snippet) : undefined,
+        unread: response.data.labelIds?.includes('UNREAD') ?? false,
+        messageCount: req.messageCount,
+      };
+    } catch (err) {
+      const message = (err as Error).message;
+      return {
+        id: req.threadId,
+        subject: `(Failed to load: ${message})`,
+        messageCount: req.messageCount,
+        error: message,
+      };
+    }
+  });
+}
+
 /**
  * Packs target threads into `messages.batchModify` batches of at most `maxMessagesPerBatch`
  * message IDs (capped at Gmail's 1,000 ID limit), keeping thread boundaries intact wherever possible.

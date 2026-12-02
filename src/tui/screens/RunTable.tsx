@@ -28,6 +28,13 @@ export function RunTable({ state }: { state: TuiState }) {
   const currentPlan = state.plans[state.cursor];
   const scanning = state.phase === 'scanning';
   const totals = planTotals(state.plans);
+  // Sample the threads that will actually be modified (reflects threads you chose to keep).
+  const sample = currentPlan
+    ? currentPlan.targetThreadIds
+        .slice(0, 5)
+        .map((id) => state.threadMeta.get(id) ?? current?.scan?.previews.find((p) => p.id === id))
+        .filter((p) => p !== undefined)
+    : (current?.scan?.previews ?? []);
 
   return (
     <Box flexDirection="column">
@@ -101,13 +108,16 @@ export function RunTable({ state }: { state: TuiState }) {
               {fmt(currentPlan.duplicateCount)} thread(s) skipped because an earlier rule already handles them.
             </Text>
           )}
+          {currentPlan && currentPlan.excludedCount > 0 && (
+            <Text color="green">{fmt(currentPlan.excludedCount)} thread(s) kept by you.</Text>
+          )}
           {currentPlan && currentPlan.targetThreadIds.length > 0 && (
             <Text dimColor>
               {fmt(currentPlan.targetThreadIds.length)} thread(s), {fmt(planMessageCount(currentPlan))} message(s).
               {' '}Sample:
             </Text>
           )}
-          {current.scan?.previews.map((preview) => (
+          {sample.map((preview) => (
             <Text key={preview.id} wrap="truncate">
               {'  • '}
               {truncateText(preview.subject, 60)}
