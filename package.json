@@ -1,6 +1,6 @@
 {
   "name": "gmail-cleanup",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "description": "Local TypeScript CLI and terminal UI to systematically clean up a Gmail inbox using the official Gmail REST API",
   "type": "module",
