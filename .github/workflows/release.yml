@@ -2,8 +2,10 @@ name: Release
 
 # Builds standalone executables for every platform, smoke-tests each one on its own OS,
 # and (for v* tags) publishes them as a GitHub Release.
-#   Release:  git tag v1.0.0 && git push origin v1.0.0
-#   Test run: Actions → Release → Run workflow (builds + tests, publishes nothing)
+#   Release:  git tag -a v1.2.3 -m "- Fixed X" -m "- Added Y" && git push origin v1.2.3
+#             (the tag message becomes the release's "What's changed" section)
+#   Test run: Actions → Release → Run workflow (builds + tests, previews the latest tag's
+#             notes in the run summary, publishes nothing)
 on:
   push:
     tags: ['v*']
@@ -34,6 +36,12 @@ jobs:
       - run: npm test
       - name: Compile all platforms
         run: bun scripts/compile.ts --all
+      - name: Preview release notes
+        run: |
+          # actions/checkout doesn't keep annotated tag objects; fetch them for the tag message.
+          git fetch --force --tags origin
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; else tag="$(git tag -l 'v*' --sort=-v:refname | head -1)"; fi
+          { echo "## Release notes preview for $tag"; echo; scripts/release-notes.sh "$tag"; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: executables
@@ -81,8 +89,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          sparse-checkout: .github
+      - name: Release notes
+        run: |
+          # actions/checkout doesn't keep annotated tag objects; fetch them for the tag message.
+          git fetch --force --tags origin
+          scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          grep -q "^## What's changed in" "$RUNNER_TEMP/notes.md" \
+            || echo "::warning::Tag $GITHUB_REF_NAME has no changes in its message, so the release has no \"What's changed\" section. Add one with: gh release edit $GITHUB_REF_NAME --notes-file ..."
       - uses: actions/download-artifact@v8
         with:
           name: executables
@@ -97,6 +110,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" \
-            --notes-file .github/release-notes.md \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             --generate-notes \
             --verify-tag

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { authorize } from './auth.js';
-import { getHelpText, parseCliArgs } from './cli.js';
+import { executeArgs, getHelpText, parseCliArgs } from './cli.js';
 import { createRunId, listRuns, loadRun, saveRun, type RunRecord } from './core/history.js';
 import {
   checkUndo,
@@ -22,7 +22,7 @@ import {
   type RunEvent,
 } from './core/runner.js';
 import { createGmailClient, getAccountEmail } from './gmail.js';
-import { ensureAppDir } from './paths.js';
+import { commandFor, ensureAppDir } from './paths.js';
 import { formatSummaryTable, truncateText } from './summary.js';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -173,7 +173,7 @@ async function undo(idOrLast: string, execute: boolean, reauth: boolean): Promis
   }
 
   if (!execute) {
-    console.log('\nDry-run: nothing changed. Re-run with --execute (npm run execute -- --undo …) to restore.');
+    console.log(`\nDry-run: nothing changed. To restore, run: ${commandFor(`--execute --undo ${run.id}`)}`);
     return;
   }
 
@@ -259,7 +259,7 @@ async function main(): Promise<void> {
   if (!options.execute) {
     const results = plans.map((plan) => toExecutionResult(plan));
     console.log(formatSummaryTable(results, { execute: false, totalDurationMs: Date.now() - runStart.getTime() }));
-    console.log('\nDry-run complete. Re-run with --execute (or `npm run execute`) to apply changes.');
+    console.log(`\nDry-run complete. To apply these changes, run: ${commandFor(executeArgs(process.argv.slice(2)))}`);
     if (results.some((r) => r.status === 'failed')) process.exitCode = 1;
     return;
   }

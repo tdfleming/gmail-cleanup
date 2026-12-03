@@ -97,5 +97,5 @@ gmail-cleanup --help             # all options
 
 - **Starter rules** trash promotions over 30 days old and social notifications over 14 days, and archive older updates, forum mail and read newsletters, plus anything in the Inbox from before 2025. Every starter rule skips starred threads. Check the rules in the UI before your first execute.
 - **Trash isn't permanent right away.** Gmail deletes trashed mail after 30 days, so undo works within that window.
-- **Signed out every week?** Your OAuth app is still in Testing, where Google expires sign-ins after 7 days. Publish it (step 5 of "Create a Google OAuth client" above), then sign in once more with `r` in the UI or `gmail-cleanup --reauth`. Sign-ins issued while in Testing keep their 7-day expiry.
+- **Signed out every week?** Your OAuth app is still in Testing, where Google expires sign-ins after 7 days. Publish it (step 5 of "Create a Google OAuth client" above), then sign in once more with `R` on the UI's home screen or `gmail-cleanup --reauth`. Sign-ins issued while in Testing keep their 7-day expiry.
 - **Docs and source:** see the [README](https://github.com/tdfleming/gmail-cleanup#readme).

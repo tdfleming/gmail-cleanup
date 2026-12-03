@@ -30,7 +30,7 @@ A local TypeScript CLI and terminal UI to systematically clean up your Gmail inb
 6. **Publish the app (recommended).** In **Testing**, Google expires your sign-in every 7 days. To stop that, go to **Google Auth Platform → Audience**, click **Publish app**, then **Confirm**. The status changes to **In production**.
    - **You don't need Google's verification for personal use.** Google says apps with restricted scopes like `gmail.modify` "will need" verification, but an unverified app works fine for you. You'll see a "Google hasn't verified this app" screen when signing in: click **Advanced → Go to (your app name) (unsafe)**. That's expected for an app you made yourself.
    - **Limits of an unverified app:** at most 100 Google accounts can ever sign in with it, and each sees that warning. Verification (Google's review plus a paid annual security assessment for restricted scopes) only matters if you want to offer your OAuth client to other people. Everyone else using this tool can create their own client, as above.
-   - **If you published after signing in,** sign in once more (`--reauth`, or `r` in the terminal UI). Sign-ins issued while the app was in Testing keep their 7-day expiry.
+   - **If you published after signing in,** sign in once more (`--reauth`, or `R` on the terminal UI's home screen). Sign-ins issued while the app was in Testing keep their 7-day expiry.
 
 > Both `credentials.json` and `token.json` are listed in `.gitignore` and should never be committed.
 
@@ -51,7 +51,7 @@ npm run ui
 Opens a full-screen terminal app:
 
 1. **Select rules**: all enabled rules start checked. `space` toggles one for this session (it doesn't change `rules.json`), `a` selects all or none.
-2. **Scan** (`enter`): read-only. A live table fills in matched, will-modify, and skipped counts per rule. Use `↑↓` to see each rule's query and sample subjects.
+2. **Scan** (`enter`): read-only. A live table fills in matched, will-modify, and skipped counts per rule. Use `↑↓` to see each rule's query and sample subjects, and `r` to rescan.
 3. **Review threads** (`enter` on a rule, optional): browse every thread the rule will touch (date, sender, subject, unread marker, snippet). Details load 50 threads at a time as you scroll.
    - `space` keeps or includes a thread, and `f` does the same for every loaded thread from that sender.
    - `/` filters by subject or sender. `a`/`n` include or keep everything shown (only the matches while filtering).
@@ -68,9 +68,11 @@ Opens a full-screen terminal app:
 
 **History & undo:** press `h` on the home screen to see past runs (from the TUI or the CLI). `u` undoes the highlighted run after a confirmation that shows exactly what will be restored.
 
-If your Google sign-in has expired, the TUI says so and `r` signs you in again. Press `?` anytime for the keyboard shortcuts.
+**Signing in:** if your Google sign-in has expired, the TUI says so and `r` signs you in again. To sign in again or switch Google accounts at any other time, press `R` on the home screen. Press `?` anytime for the keyboard shortcuts.
 
 ### CLI
+
+The examples below run from source. With the [standalone executable](#standalone-executable-no-nodejs-needed) or an [installed command](#compile--install-a-command-requires-nodejs), write `gmail-cleanup` instead of `npm start --` (for example `gmail-cleanup --execute --limit 50`). `--help` always shows examples for the way you're running it.
 
 ### Dry-Run (Default)
 
@@ -128,7 +130,7 @@ npm start -- --help
 
 ## 4. Rules (`rules.json`)
 
-On first run, `rules.json` is created in the project root from the defaults in [`src/rules.ts`](./src/rules.ts). After that, `rules.json` is the source of truth. It is validated on load (unique names, non-empty queries, `archive`/`trash` actions), and the tool refuses to run if it is invalid.
+On first run, `rules.json` is created from the defaults in [`src/rules.ts`](./src/rules.ts), in the project root when running from source, or in the data folder for the [standalone executable](#standalone-executable-no-nodejs-needed) (`--help` shows the location). After that, `rules.json` is the source of truth. It is validated on load (unique names, non-empty queries, `archive`/`trash` actions), and the tool refuses to run if it is invalid.
 
 ```json
 {
@@ -151,7 +153,7 @@ Default rules:
 
 Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to add, reorder, disable (`enabled: false`), or modify them. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
 
-> **Token expired?** If you see `invalid_grant`, your sign-in expired or was revoked. Run `npm start -- --reauth` (or `gmail-cleanup --reauth`, or press `r` in the terminal UI). If it keeps happening every week, your OAuth app is still in Testing: publish it (step 6 of the OAuth setup).
+> **Token expired?** If you see `invalid_grant`, your sign-in expired or was revoked. Run `npm start -- --reauth` (or `gmail-cleanup --reauth`, or press `r` when the terminal UI says your sign-in expired). If it keeps happening every week, your OAuth app is still in Testing: publish it (step 6 of the OAuth setup).
 
 ## Standalone Executable (no Node.js needed)
 
@@ -197,15 +199,21 @@ After copying, the executable and the project folder each have their own rules a
    git commit -am "Release v1.2.3" && git push
    gh run list --workflow ci.yml --limit 1   # wait until it shows "success" (or check the Actions tab)
    ```
-2. Tag that commit and push the tag. The Release workflow builds, tests and publishes:
+2. Tag that commit with the changes as the tag message, and push the tag. The Release workflow builds, tests and publishes:
    ```bash
-   git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3
+   git tag -a v1.2.3 -m "- **Windows:** fixed sign-in" -m "- Added the --foo option"
+   git push origin v1.2.3
    ```
-3. Add a **What's changed** section to the release notes (on the release page, or with `gh release edit v1.2.3 --notes-file …`). The notes start with `.github/release-notes.md` (download and setup instructions, the same every release) followed by GitHub's generated changelog, which only lists merged pull requests. Changes committed straight to `main` show up only as a compare link, so describe them yourself.
+   The tag message becomes the release's **What's changed** section. Write it as Markdown bullets. A first line that's just the version (`v1.2.3`) is dropped, and Git strips lines starting with `#`, so don't use headings. For a longer list, write it in a file and use `git tag -a v1.2.3 -F changes.md`. Each `-m` becomes its own paragraph; a file gives a tighter list.
 
-To edit the download and setup instructions for future releases, change `.github/release-notes.md`; it applies to the next tag. Already-published releases keep their notes until edited.
+The release notes are put together by `scripts/release-notes.sh`:
+- **`.github/release-notes.md`:** download and setup instructions, the same for every release. Edits apply from the next tag on; published releases keep their notes until you edit them.
+- **What's changed:** from the tag message. If the tag has no message, the workflow warns and the release is published without this section; add it afterwards with `gh release edit v1.2.3 --notes-file …`.
+- **GitHub's generated changelog:** only lists merged pull requests, so for commits pushed straight to `main` it's just a compare link.
 
-To build and test all platforms without publishing, start the Release workflow by hand: **Actions → Release → Run workflow** (or `gh workflow run release.yml`).
+Preview the notes for any tag with `scripts/release-notes.sh v1.2.3`.
+
+To build and test all platforms without publishing, start the Release workflow by hand: **Actions → Release → Run workflow** (or `gh workflow run release.yml`). The run's summary page also previews the release notes for the latest tag.
 
 ## Compile & Install a Command (requires Node.js)
 
@@ -233,6 +241,7 @@ Without linking, run the compiled build with `npm run start:dist` or `npm run ui
 npm run typecheck
 npm test
 npm run build
+npm run compile && scripts/smoke-test.sh release/gmail-cleanup   # build and smoke-test the executable
 ```
 
 ## License

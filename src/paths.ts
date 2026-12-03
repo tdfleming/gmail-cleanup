@@ -11,6 +11,19 @@ const moduleFile = fileURLToPath(import.meta.url);
  */
 export const IS_STANDALONE = moduleFile.includes('$bunfs') || moduleFile.includes('~BUN');
 
+/** True when running from TypeScript source via tsx (`npm start`, `npm run ui`). */
+export const IS_SOURCE = /\.tsx?$/.test(moduleFile);
+
+/**
+ * How to write a command for the way the app is being run, for help text and hints:
+ * `npm start -- --execute` from source, `gmail-cleanup --execute` for the executable or dist build.
+ */
+export function commandFor(args = ''): string {
+  if (args === 'ui') return IS_SOURCE ? 'npm run ui' : 'gmail-cleanup ui';
+  if (IS_SOURCE) return args ? `npm start -- ${args}` : 'npm start';
+  return args ? `gmail-cleanup ${args}` : 'gmail-cleanup';
+}
+
 /** Per-user config folder: ~/.config/gmail-cleanup (or $XDG_CONFIG_HOME), %APPDATA%\gmail-cleanup on Windows. */
 export function userConfigDir(): string {
   if (process.platform === 'win32') {

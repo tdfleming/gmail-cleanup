@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { cleanup, render } from 'ink-testing-library';
-import { parseCliArgs } from '../src/cli.js';
+import { executeArgs, getHelpText, parseCliArgs } from '../src/cli.js';
 import { loadRun, saveRun, type RunRecord } from '../src/core/history.js';
 import { checkUndo, planUndo, recordUndo, undoRun } from '../src/core/undo.js';
 import type { GmailClient } from '../src/gmail.js';
@@ -162,6 +162,19 @@ describe('CLI flags', () => {
     const opts = parseCliArgs(['--execute', '--undo=2026-12-01T10-00-00-000Z-abc123']);
     assert.equal(opts.undo, '2026-12-01T10-00-00-000Z-abc123');
     assert.equal(opts.execute, true);
+  });
+
+  it('suggests the execute command with the same flags, quoted for the shell', () => {
+    assert.equal(executeArgs([]), '--execute');
+    assert.equal(executeArgs(['--dry-run', '--rule', 'promotions', '--limit', '50']), '--execute --rule promotions --limit 50');
+    assert.equal(executeArgs(['--rule', "old news's"]), `--execute --rule 'old news'\\''s'`);
+  });
+
+  it('writes help examples for how the app is being run (source here)', () => {
+    const help = getHelpText();
+    assert.match(help, /npm start -- --execute --limit 50 +# Apply/);
+    assert.match(help, /npm run ui +# Interactive terminal UI/);
+    assert.doesNotMatch(help, /npm run execute/);
   });
 
   it('rejects conflicting or incomplete flags', () => {

@@ -1,4 +1,4 @@
-import { APP_DIR } from './paths.js';
+import { APP_DIR, commandFor } from './paths.js';
 import type { CliOptions } from './types.js';
 
 export const MAX_BATCH_SIZE = 1000;
@@ -114,15 +114,13 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
 }
 
 export function getHelpText(): string {
+  const example = (args: string, comment: string) => `  ${commandFor(args).padEnd(44)} # ${comment}`;
   return `
-Gmail Cleanup CLI — Systematically clean up your Gmail inbox via the Gmail REST API
+Gmail Cleanup — clean up your Gmail inbox in bulk with rules (Gmail searches)
 
 Usage:
-  gmail-cleanup [options]        Compiled command (npm run build && npm link)
-  gmail-cleanup ui               Interactive terminal UI
-  npm start [-- options]         From source (same options)
-  npm run dry-run
-  npm run execute
+  ${commandFor('[options]').padEnd(30)} Run the enabled rules (dry run unless --execute)
+  ${commandFor('ui').padEnd(30)} Interactive terminal UI
 
 Options:
   --dry-run            Preview matched thread counts and first 5 subjects per rule (default)
@@ -137,17 +135,25 @@ Options:
   -h, --help           Show this help message
 
 Examples:
-  npm start                          # Safe dry-run across all enabled rules
-  npm start -- --rule promotions     # Dry-run only the promotions rule
-  npm run execute -- --limit 50      # Execute up to 50 threads per rule
-  npm run execute                    # Execute all enabled rules via batchModify
-  npm start -- --history             # List past runs
-  npm start -- --undo last           # Preview undoing the most recent run
-  npm run execute -- --undo last     # Undo it
-  npm run ui                         # Interactive terminal UI
+${[
+  example('', 'Safe dry run across all enabled rules'),
+  example('--rule promotions', 'Dry run only rules matching "promotions"'),
+  example('--execute --limit 50', 'Apply, at most 50 threads per rule'),
+  example('--execute', 'Apply all enabled rules'),
+  example('--history', 'List past runs'),
+  example('--undo last', 'Preview undoing the most recent run'),
+  example('--execute --undo last', 'Undo it'),
+  example('ui', 'Interactive terminal UI'),
+].join('\n')}
 
 Files (credentials.json, token.json, rules.json, .gmail-cleanup/history):
   ${APP_DIR}
   Override with the GMAIL_CLEANUP_DIR environment variable.
 `.trim();
+}
+
+/** The same command-line arguments with --dry-run swapped for --execute, shell-quoted where needed. */
+export function executeArgs(argv: readonly string[]): string {
+  const quote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+  return ['--execute', ...argv.filter((a) => a !== '--dry-run' && a !== '--execute')].map(quote).join(' ');
 }
