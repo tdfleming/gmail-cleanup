@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gmail Cleanup</title>
+  <meta name="description" content="Gmail Cleanup is a free, open-source app that runs on your computer and trashes or archives Gmail threads in bulk using rules you write as Gmail searches.">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo-512.png" alt="Gmail Cleanup logo">
+    <div>
+      <h1>Gmail Cleanup</h1>
+      <p>Clean up your Gmail in bulk, with rules you control, from your own computer.</p>
+    </div>
+  </header>
+
+  <p>
+    Gmail Cleanup is a free, open-source desktop app (a terminal UI and command-line tool) for macOS, Linux and Windows.
+    You describe what to clean up as ordinary Gmail searches, such as
+    <code>category:promotions older_than:30d -is:starred</code>, and choose whether matching threads are
+    <strong>trashed</strong> or <strong>archived</strong>. You can look through every thread before anything changes, and undo a run afterwards.
+  </p>
+
+  <div class="buttons">
+    <a class="button primary" href="https://github.com/tdfleming/gmail-cleanup/releases/latest">Download</a>
+    <a class="button" href="https://github.com/tdfleming/gmail-cleanup#readme">Documentation</a>
+    <a class="button" href="https://github.com/tdfleming/gmail-cleanup">Source code</a>
+    <a class="button" href="privacy.html">Privacy policy</a>
+  </div>
+
+  <h2>Features</h2>
+  <ul>
+    <li><strong>Preview first:</strong> every run is a read-only dry run unless you confirm or pass <code>--execute</code>.</li>
+    <li><strong>Review threads:</strong> browse the date, sender and subject of every thread a rule would touch, and keep any you want left alone.</li>
+    <li><strong>Edit rules in the app</strong> and test a search against your mailbox before saving it.</li>
+    <li><strong>History and undo:</strong> every change is recorded on your computer, and a run can be undone, bringing messages back out of Trash and into the Inbox.</li>
+    <li><strong>Fast and gentle on Gmail:</strong> changes are applied in batches with automatic retry when Gmail asks it to slow down.</li>
+  </ul>
+
+  <h2>How Gmail Cleanup uses your Google data</h2>
+  <div class="card">
+    <p>
+      Gmail Cleanup asks for one permission, <strong>Read, compose, and send emails from your Gmail account</strong> on Google's
+      sign-in screen (the <code>https://www.googleapis.com/auth/gmail.modify</code> scope). Gmail Cleanup does not compose or send email.
+      It needs this permission to search your mail and to move threads to Trash or out of the Inbox.
+    </p>
+    <ul>
+      <li><strong>It reads</strong> your email address, the IDs of messages that match your rules, and each message's Subject, From and Date, Gmail's short preview snippet, and labels. These are shown to you so you can check what a rule matches.</li>
+      <li><strong>It changes</strong> only the Inbox and Trash labels on threads matched by rules you run and confirm.</li>
+      <li><strong>It never</strong> reads full message bodies or attachments, sends email, or permanently deletes anything.</li>
+      <li><strong>Everything stays on your computer.</strong> Gmail Cleanup talks only to Google's servers. There is no Gmail Cleanup server, account, analytics or tracking, and the developer never receives your data.</li>
+    </ul>
+    <p>Full details are in the <a href="privacy.html">privacy policy</a>.</p>
+  </div>
+
+  <h2>Get started</h2>
+  <ol>
+    <li>Download the executable for your computer from the <a href="https://github.com/tdfleming/gmail-cleanup/releases/latest">latest release</a>.</li>
+    <li>Follow the setup steps in the release notes to create your Google OAuth client and save <code>credentials.json</code>.</li>
+    <li>Run it:</li>
+  </ol>
+  <pre><code>gmail-cleanup ui</code></pre>
+
+  <footer>
+    <p>
+      Gmail Cleanup is an independent open-source project, released under the
+      <a href="https://github.com/tdfleming/gmail-cleanup/blob/main/LICENSE">MIT license</a>. It is not made, endorsed or sponsored by Google.
+      Gmail is a trademark of Google LLC.
+    </p>
+    <p><a href="privacy.html">Privacy policy</a> · <a href="https://github.com/tdfleming/gmail-cleanup/issues">Contact / report an issue</a></p>
+  </footer>
+</main>
+</body>
+</html>

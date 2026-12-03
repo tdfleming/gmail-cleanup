@@ -1,0 +1,49 @@
+:root {
+  --fg: #1d2330;
+  --muted: #5a6475;
+  --accent: #1a5fb4;
+  --accent-2: #0f9d8a;
+  --bg: #ffffff;
+  --card: #f4f7fb;
+  --border: #dde3ec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6eaf2;
+    --muted: #a3adbf;
+    --accent: #78aef5;
+    --accent-2: #4fd1bd;
+    --bg: #12161f;
+    --card: #1b212d;
+    --border: #2b3343;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+header { display: flex; align-items: center; gap: 20px; margin-bottom: 32px; }
+header img { width: 72px; height: 72px; border-radius: 16px; }
+header h1 { margin: 0; font-size: 2rem; line-height: 1.2; }
+header p { margin: 4px 0 0; color: var(--muted); }
+h2 { margin-top: 2.2em; font-size: 1.3rem; }
+a { color: var(--accent); }
+code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card); padding: 0.1em 0.35em; border-radius: 4px; }
+pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0; }
+.button {
+  display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600;
+  border: 1px solid var(--border); color: var(--fg); background: var(--card);
+}
+.button.primary { background: linear-gradient(135deg, #0b7f70, #1a5fb4); color: #fff; border: none; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 4px 20px; margin: 20px 0; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-weight: 600; }
+footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+footer a { color: var(--muted); }
