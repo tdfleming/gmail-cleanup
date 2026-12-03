@@ -22,6 +22,7 @@ import {
   type RunEvent,
 } from './core/runner.js';
 import { createGmailClient, getAccountEmail } from './gmail.js';
+import { ensureAppDir } from './paths.js';
 import { formatSummaryTable, truncateText } from './summary.js';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -127,7 +128,7 @@ async function printHistory(): Promise<void> {
     console.log(line(headers));
     console.log(line(widths.map((w) => '─'.repeat(w))));
     for (const row of rows) console.log(line(row));
-    console.log(`\nUndo a run with: npm start -- --undo <run-id>   (preview)  ·  npm run execute -- --undo <run-id>`);
+    console.log(`\nUndo a run with: --undo <run-id> (preview), then --execute --undo <run-id> (restore). Or use the TUI: ui, then h.`);
   }
   for (const file of invalidFiles) {
     console.warn(`Warning: could not read ${file}`);
@@ -297,7 +298,16 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  console.error(`\nFatal error: ${(err as Error).message}`);
-  process.exitCode = 1;
-});
+// Make sure the folder for credentials, token, rules and history exists (first run of the executable).
+ensureAppDir();
+
+if (process.argv[2] === 'ui') {
+  // `gmail-cleanup ui` launches the terminal UI (src/tui/index.tsx renders on import).
+  process.env.NODE_ENV ??= 'production';
+  await import('./tui/index.js');
+} else {
+  main().catch((err: unknown) => {
+    console.error(`\nFatal error: ${(err as Error).message}`);
+    process.exitCode = 1;
+  });
+}

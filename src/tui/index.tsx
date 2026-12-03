@@ -4,7 +4,7 @@ import { App } from './App.js';
 import { createDefaultServices } from './services.js';
 
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error('The Gmail Cleanup TUI needs an interactive terminal. Use `npm start` for the non-interactive CLI.');
+  console.error('The Gmail Cleanup TUI needs an interactive terminal. Run without `ui` for the non-interactive CLI.');
   process.exit(1);
 }
 

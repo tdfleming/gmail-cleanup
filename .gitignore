@@ -1,6 +1,7 @@
 # Dependencies & build output
 node_modules/
 dist/
+release/
 
 # Sensitive OAuth credentials & cached tokens (never commit!)
 credentials.json
@@ -14,3 +15,4 @@ token.json
 
 # Local run history (used for undo)
 .gmail-cleanup/
+*.bun-build

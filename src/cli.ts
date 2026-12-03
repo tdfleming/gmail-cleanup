@@ -1,3 +1,4 @@
+import { APP_DIR } from './paths.js';
 import type { CliOptions } from './types.js';
 
 export const MAX_BATCH_SIZE = 1000;
@@ -117,7 +118,9 @@ export function getHelpText(): string {
 Gmail Cleanup CLI — Systematically clean up your Gmail inbox via the Gmail REST API
 
 Usage:
-  npm start [-- options]
+  gmail-cleanup [options]        Compiled command (npm run build && npm link)
+  gmail-cleanup ui               Interactive terminal UI
+  npm start [-- options]         From source (same options)
   npm run dry-run
   npm run execute
 
@@ -142,5 +145,9 @@ Examples:
   npm start -- --undo last           # Preview undoing the most recent run
   npm run execute -- --undo last     # Undo it
   npm run ui                         # Interactive terminal UI
+
+Files (credentials.json, token.json, rules.json, .gmail-cleanup/history):
+  ${APP_DIR}
+  Override with the GMAIL_CLEANUP_DIR environment variable.
 `.trim();
 }

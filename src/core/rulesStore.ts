@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
+import { appPath } from '../paths.js';
 import { DEFAULT_RULES } from '../rules.js';
 import type { CleanupRule, RuleAction } from '../types.js';
 
-export const DEFAULT_RULES_PATH = path.resolve(process.cwd(), 'rules.json');
+export const DEFAULT_RULES_PATH = appPath('rules.json');
 export const RULES_FILE_VERSION = 1;
 
 const RULE_ACTIONS: readonly RuleAction[] = ['archive', 'trash'];

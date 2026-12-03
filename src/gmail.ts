@@ -1,4 +1,5 @@
-import { google, type Auth, type gmail_v1 } from 'googleapis';
+import { gmail, type gmail_v1 } from '@googleapis/gmail';
+import type { OAuth2Client } from 'google-auth-library';
 import type { RuleAction, ThreadPreview } from './types.js';
 
 export type GmailClient = gmail_v1.Gmail;
@@ -72,8 +73,8 @@ export function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function createGmailClient(auth: Auth.OAuth2Client): GmailClient {
-  return google.gmail({ version: 'v1', auth });
+export function createGmailClient(auth: OAuth2Client): GmailClient {
+  return gmail({ version: 'v1', auth });
 }
 
 interface GaxiosLikeError {

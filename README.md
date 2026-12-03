@@ -149,6 +149,52 @@ Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to ad
 
 > **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth`.
 
+## Standalone Executable (no Node.js needed)
+
+Build a single self-contained executable with [Bun](https://bun.sh) (`brew install bun`):
+
+```bash
+npm run compile        # this machine → release/gmail-cleanup
+npm run compile:all    # macOS (arm64, x64), Linux (x64, arm64), Windows (x64) → release/gmail-cleanup-<platform>
+```
+
+Copy the executable for the target machine anywhere on its `PATH` (e.g. `~/bin/gmail-cleanup`) and run it as `gmail-cleanup` or `gmail-cleanup ui`. Each file is 90–115 MB because it embeds the runtime.
+
+**Where it keeps files:** the executable has no project folder, so it uses a per-user config folder instead. It creates the folder on first run, and `gmail-cleanup --help` prints the exact path.
+- macOS/Linux: `~/.config/gmail-cleanup/` (or `$XDG_CONFIG_HOME/gmail-cleanup/`)
+- Windows: `%APPDATA%\gmail-cleanup\`
+- Override with `GMAIL_CLEANUP_DIR`.
+
+On a new machine, copy `credentials.json` into that folder (and `rules.json` too, if you want your rules). The first run opens the browser to sign in and creates `token.json` there. To carry over your existing setup from this project folder:
+
+```bash
+mkdir -p ~/.config/gmail-cleanup
+cp credentials.json rules.json ~/.config/gmail-cleanup/
+cp -R .gmail-cleanup ~/.config/gmail-cleanup/   # run history, so past runs can still be undone
+```
+
+**macOS:** the executables are ad-hoc signed, not signed with an Apple Developer ID. If a copied executable won't open ("cannot be verified"), clear the download quarantine: `xattr -d com.apple.quarantine gmail-cleanup`.
+
+## Compile & Install a Command (requires Node.js)
+
+```bash
+npm run build        # compiles TypeScript to dist/ (cleans it first)
+npm link             # installs a global `gmail-cleanup` command pointing at this folder
+```
+
+Then, from any directory:
+
+```bash
+gmail-cleanup                 # dry-run (same options as npm start)
+gmail-cleanup --execute
+gmail-cleanup --history
+gmail-cleanup ui              # terminal UI
+```
+
+The command reads `credentials.json`, `token.json`, `rules.json` and `.gmail-cleanup/` from this project folder, whatever directory you run it in. Set `GMAIL_CLEANUP_DIR` to keep them somewhere else. After pulling changes, run `npm run build` again. To remove the command, run `npm unlink -g gmail-cleanup`.
+
+Without linking, run the compiled build with `npm run start:dist` or `npm run ui:dist`.
+
 ## Development
 
 ```bash

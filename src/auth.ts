@@ -2,18 +2,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { google, type Auth } from 'googleapis';
+import { OAuth2Client, type Credentials } from 'google-auth-library';
+import { appPath } from './paths.js';
 
-type Credentials = Auth.Credentials;
-type OAuth2Client = Auth.OAuth2Client;
 
 export const GMAIL_MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 export const SCOPES = [GMAIL_MODIFY_SCOPE];
 
-const DEFAULT_CREDENTIALS_PATH = path.resolve(process.cwd(), 'credentials.json');
-const DEFAULT_TOKEN_PATH = path.resolve(process.cwd(), 'token.json');
+const DEFAULT_CREDENTIALS_PATH = appPath('credentials.json');
+const DEFAULT_TOKEN_PATH = appPath('token.json');
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface GoogleClientCredentialsFile {
@@ -69,8 +67,8 @@ async function readCredentialsFile(credentialsPath: string): Promise<{
     if (code === 'ENOENT') {
       throw new Error(
         `Missing OAuth credentials file at ${credentialsPath}.\n` +
-          `Download your Desktop App OAuth client JSON from Google Cloud Console and save it as "credentials.json" in the project root.\n` +
-          `See README.md for step-by-step setup instructions.`
+          `Download your Desktop App OAuth client JSON from Google Cloud Console and save it at that path.\n` +
+          `See the README ("Google Cloud Console OAuth Setup") for step-by-step instructions.`
       );
     }
     throw err;
@@ -272,7 +270,7 @@ async function runLoopbackOAuthFlow(
     server.listen(fixedPort, '127.0.0.1', () => {
       const address = server.address() as AddressInfo;
       const redirectUri = `http://127.0.0.1:${address.port}${callbackPath}`;
-      oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
+      oauth2Client = new OAuth2Client({ clientId, clientSecret, redirectUri });
 
       const authUrl = oauth2Client.generateAuthUrl({
         access_type: 'offline',
@@ -313,7 +311,7 @@ export async function authorize(options: AuthorizeOptions = {}): Promise<OAuth2C
   if (!options.reauth) {
     const savedTokens = await readSavedToken(tokenPath);
     if (savedTokens && hasRequiredScope(savedTokens)) {
-      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+      const oauth2Client = new OAuth2Client({ clientId, clientSecret });
       oauth2Client.setCredentials(savedTokens);
       persistRefreshedTokens(oauth2Client);
       return oauth2Client;

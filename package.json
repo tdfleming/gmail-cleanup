@@ -8,13 +8,19 @@
     "start": "tsx src/index.ts",
     "dry-run": "tsx src/index.ts --dry-run",
     "execute": "tsx src/index.ts --execute",
-    "build": "tsc",
+    "build": "npm run clean && tsc",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "tsx --tsconfig tsconfig.test.json --test tests/*.test.ts tests/*.test.tsx",
-    "ui": "tsx src/tui/index.tsx"
+    "ui": "tsx src/tui/index.tsx",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "start:dist": "node dist/index.js",
+    "ui:dist": "node dist/index.js ui",
+    "compile": "bun scripts/compile.ts",
+    "compile:all": "bun scripts/compile.ts --all"
   },
   "dependencies": {
-    "googleapis": "^148.0.0",
+    "@googleapis/gmail": "^22.1.0",
+    "google-auth-library": "^11.3.4",
     "ink": "^8.0.0",
     "react": "^19.3.1"
   },
@@ -24,5 +30,11 @@
     "ink-testing-library": "^4.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0"
+  },
+  "bin": {
+    "gmail-cleanup": "dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

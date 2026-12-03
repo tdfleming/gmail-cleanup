@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { appPath } from '../paths.js';
 import type { RuleAction } from '../types.js';
 
-export const DEFAULT_HISTORY_DIR = path.resolve(process.cwd(), '.gmail-cleanup', 'history');
+export const DEFAULT_HISTORY_DIR = appPath('.gmail-cleanup', 'history');
 export const HISTORY_RECORD_VERSION = 1;
 
 const RUN_ID_PATTERN = /^[A-Za-z0-9-]+$/;
