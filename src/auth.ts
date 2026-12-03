@@ -145,7 +145,8 @@ function tryOpenBrowser(url: string): void {
   } else if (platform === 'linux') {
     execFile('xdg-open', [url], () => {});
   } else if (platform === 'win32') {
-    execFile('cmd', ['/c', 'start', '', url], () => {});
+    // Not `cmd /c start`: cmd treats the `&` separators in the OAuth URL as command separators.
+    execFile('rundll32', ['url.dll,FileProtocolHandler', url], () => {});
   }
 }
 

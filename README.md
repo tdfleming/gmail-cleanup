@@ -1,6 +1,6 @@
 # Gmail Cleanup
 
-A local TypeScript CLI and terminal UI to systematically clean up your Gmail inbox using the official Gmail REST API (`googleapis`).
+A local TypeScript CLI and terminal UI to systematically clean up your Gmail inbox using the official Gmail REST API. Prebuilt single-file executables for macOS, Linux and Windows are on the [Releases page](https://github.com/tdfleming/gmail-cleanup/releases/latest), and the release notes walk through setup.
 
 ## Features
 
@@ -26,7 +26,7 @@ A local TypeScript CLI and terminal UI to systematically clean up your Gmail inb
    - Go to **Clients** (or **APIs & Services → Credentials → Create Credentials → OAuth client ID**).
    - Select **Desktop app** as the Application type and give it a name (e.g., `Gmail Cleanup CLI`).
    - Click **Create**, then click **Download JSON**.
-5. Save the downloaded file as `credentials.json` in the root of this repository (next to `package.json`).
+5. Save the downloaded file as `credentials.json` in the root of this repository (next to `package.json`). For the standalone executable, put it in the data folder instead (see [Standalone Executable](#standalone-executable-no-nodejs-needed)).
 
 > Both `credentials.json` and `token.json` are listed in `.gitignore` and should never be committed.
 
@@ -147,7 +147,7 @@ Default rules:
 
 Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to add, reorder, disable (`enabled: false`), or modify them. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
 
-> **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth`.
+> **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth` (or `gmail-cleanup --reauth`).
 
 ## Standalone Executable (no Node.js needed)
 
@@ -178,7 +178,7 @@ cp -R .gmail-cleanup ~/.config/gmail-cleanup/   # run history, so past runs can 
 ### Releases (GitHub Actions)
 
 - **CI** (`.github/workflows/ci.yml`): typecheck, tests and build on every push to `main` and on pull requests.
-- **Release** (`.github/workflows/release.yml`): builds all five executables, runs `scripts/smoke-test.sh` on each one on its own OS (macOS arm64 and Intel, Linux x64 and arm64, Windows), then publishes them with a `SHA256SUMS.txt` as a GitHub Release.
+- **Release** (`.github/workflows/release.yml`): builds all five executables, runs `scripts/smoke-test.sh` on each one on its own OS (macOS arm64 and Intel, Linux x64 and arm64, Windows), then publishes them with a `SHA256SUMS.txt` as a GitHub Release. The release notes are `.github/release-notes.md` (download and setup instructions) followed by GitHub's generated changelog.
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0   # build, test and publish a release
