@@ -43,10 +43,11 @@ The tool talks to Gmail with your own Google Cloud OAuth client, so no third par
 1. In the [Google Cloud Console](https://console.cloud.google.com/), create (or select) a project.
 2. **APIs & Services → Library:** search for **Gmail API** and click **Enable**.
 3. **Google Auth Platform → Branding / Audience** (or **APIs & Services → OAuth consent screen**):
-   - choose **External**, enter an app name and your email, and leave the app in **Testing**;
+   - choose **External**, and enter an app name and your email. Leave **App logo** empty: a logo makes Google require verification before you can publish;
    - under **Test users**, add the Gmail address you want to clean up;
    - under **Data Access**, add the scope `https://www.googleapis.com/auth/gmail.modify`.
 4. **Clients → Create client** (or **Credentials → Create Credentials → OAuth client ID**): choose **Desktop app**, click **Create**, then **Download JSON**.
+5. **Audience → Publish app → Confirm** (recommended). Apps left in **Testing** have their sign-in expire every 7 days. Google notes that apps using restricted scopes "will need" verification, but you don't need it for your own use: an unverified app works for up to 100 Google accounts, each of which clicks through a "Google hasn't verified this app" screen.
 
 ### 3. Put `credentials.json` in the data folder
 
@@ -70,7 +71,7 @@ mv ~/Downloads/client_secret_*.json ~/.config/gmail-cleanup/credentials.json
 gmail-cleanup ui
 ```
 
-Your browser opens for Google sign-in (if it doesn't, open the link that's shown). Google warns that the app isn't verified; that's expected for your own Testing-mode app, so choose **Continue**. Then:
+Your browser opens for Google sign-in (if it doesn't, open the link that's shown). Google warns that the app isn't verified. That's expected for an OAuth app you created yourself: click **Advanced → Go to (your app name) (unsafe)** (or **Continue**), then allow access. Then:
 
 1. **Select rules:** five starter rules are checked. Press `e` to edit them or add your own.
 2. **Scan** (`enter`): read-only; shows how many threads each rule matches.
@@ -96,5 +97,5 @@ gmail-cleanup --help             # all options
 
 - **Starter rules** trash promotions over 30 days old and social notifications over 14 days, and archive older updates, forum mail and read newsletters, plus anything in the Inbox from before 2025. Every starter rule skips starred threads. Check the rules in the UI before your first execute.
 - **Trash isn't permanent right away.** Gmail deletes trashed mail after 30 days, so undo works within that window.
-- **Sign-in expires weekly in Testing mode.** Google expires the refresh token after 7 days for Testing-mode apps. When that happens, press `r` in the UI or run `gmail-cleanup --reauth`.
+- **Signed out every week?** Your OAuth app is still in Testing, where Google expires sign-ins after 7 days. Publish it (step 5 of "Create a Google OAuth client" above), then sign in once more with `r` in the UI or `gmail-cleanup --reauth`. Sign-ins issued while in Testing keep their 7-day expiry.
 - **Docs and source:** see the [README](https://github.com/tdfleming/gmail-cleanup#readme).

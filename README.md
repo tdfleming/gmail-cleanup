@@ -19,14 +19,18 @@ A local TypeScript CLI and terminal UI to systematically clean up your Gmail inb
    - Go to **APIs & Services → Library**, search for **Gmail API**, and click **Enable**.
 3. Configure the **OAuth consent screen**:
    - Go to **Google Auth Platform → Branding / Audience** (or **APIs & Services → OAuth consent screen**).
-   - Choose **External** user type (unless using a Google Workspace internal org), fill in an app name and your email, and keep the app in **Testing** mode.
-   - Under **Test users**, add the Gmail address you want to clean up.
+   - Choose **External** user type (unless using a Google Workspace internal org) and fill in an app name and your email. Leave **App logo** empty: uploading a logo makes Google require verification before you can publish.
+   - Under **Test users**, add the Gmail address you want to clean up (needed only while the app is in Testing; see step 6).
    - Under **Data Access / Scopes**, add `https://www.googleapis.com/auth/gmail.modify`.
 4. Create an **OAuth Client ID**:
    - Go to **Clients** (or **APIs & Services → Credentials → Create Credentials → OAuth client ID**).
    - Select **Desktop app** as the Application type and give it a name (e.g., `Gmail Cleanup CLI`).
    - Click **Create**, then click **Download JSON**.
 5. Save the downloaded file as `credentials.json` in the root of this repository (next to `package.json`). For the standalone executable, put it in the data folder instead (see [Standalone Executable](#standalone-executable-no-nodejs-needed)).
+6. **Publish the app (recommended).** In **Testing**, Google expires your sign-in every 7 days. To stop that, go to **Google Auth Platform → Audience**, click **Publish app**, then **Confirm**. The status changes to **In production**.
+   - **You don't need Google's verification for personal use.** Google says apps with restricted scopes like `gmail.modify` "will need" verification, but an unverified app works fine for you. You'll see a "Google hasn't verified this app" screen when signing in: click **Advanced → Go to (your app name) (unsafe)**. That's expected for an app you made yourself.
+   - **Limits of an unverified app:** at most 100 Google accounts can ever sign in with it, and each sees that warning. Verification (Google's review plus a paid annual security assessment for restricted scopes) only matters if you want to offer your OAuth client to other people. Everyone else using this tool can create their own client, as above.
+   - **If you published after signing in,** sign in once more (`--reauth`, or `r` in the terminal UI). Sign-ins issued while the app was in Testing keep their 7-day expiry.
 
 > Both `credentials.json` and `token.json` are listed in `.gitignore` and should never be committed.
 
@@ -147,7 +151,7 @@ Default rules:
 
 Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to add, reorder, disable (`enabled: false`), or modify them. Rules run in order; a thread one rule trashes is skipped by later rules, and a thread one rule archives is skipped by later archive rules.
 
-> **Token expired?** If you see `invalid_grant`, your refresh token expired (Google expires them after 7 days while the OAuth app is in Testing mode). Run `npm start -- --reauth` (or `gmail-cleanup --reauth`).
+> **Token expired?** If you see `invalid_grant`, your sign-in expired or was revoked. Run `npm start -- --reauth` (or `gmail-cleanup --reauth`, or press `r` in the terminal UI). If it keeps happening every week, your OAuth app is still in Testing: publish it (step 6 of the OAuth setup).
 
 ## Standalone Executable (no Node.js needed)
 

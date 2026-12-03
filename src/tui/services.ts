@@ -45,7 +45,7 @@ export function createDefaultServices(): TuiServices {
 /** Turns raw auth errors into something actionable. */
 export function describeAuthError(message: string): string {
   if (/invalid_grant/i.test(message)) {
-    return 'Your saved Google sign-in has expired or was revoked. (Google expires sign-ins after 7 days while the OAuth app is in Testing mode.)';
+    return 'Your saved Google sign-in has expired or was revoked. (If this happens every week, your Google OAuth app is in Testing mode: publish it to production, then sign in again. See the README.)';
   }
   if (/credentials\.json/i.test(message)) {
     return message;
