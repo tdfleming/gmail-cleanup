@@ -175,6 +175,17 @@ cp -R .gmail-cleanup ~/.config/gmail-cleanup/   # run history, so past runs can 
 
 **macOS:** the executables are ad-hoc signed, not signed with an Apple Developer ID. If a copied executable won't open ("cannot be verified"), clear the download quarantine: `xattr -d com.apple.quarantine gmail-cleanup`.
 
+### Releases (GitHub Actions)
+
+- **CI** (`.github/workflows/ci.yml`): typecheck, tests and build on every push to `main` and on pull requests.
+- **Release** (`.github/workflows/release.yml`): builds all five executables, runs `scripts/smoke-test.sh` on each one on its own OS (macOS arm64 and Intel, Linux x64 and arm64, Windows), then publishes them with a `SHA256SUMS.txt` as a GitHub Release.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0   # build, test and publish a release
+```
+
+To build and test without publishing, start the Release workflow by hand: **Actions → Release → Run workflow** (or `gh workflow run release.yml`).
+
 ## Compile & Install a Command (requires Node.js)
 
 ```bash
