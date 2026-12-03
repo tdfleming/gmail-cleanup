@@ -155,14 +155,16 @@ Edit rules in the TUI (`npm run ui`, then `e`) or directly in `rules.json` to ad
 
 ## Standalone Executable (no Node.js needed)
 
-Build a single self-contained executable with [Bun](https://bun.sh) (`brew install bun`):
+**Prebuilt executables** for macOS, Linux and Windows are on the [Releases page](https://github.com/tdfleming/gmail-cleanup/releases/latest). The release notes walk through installing one and setting up Google sign-in.
+
+To build one yourself, use [Bun](https://bun.sh) (`brew install bun`):
 
 ```bash
 npm run compile        # this machine → release/gmail-cleanup
 npm run compile:all    # macOS (arm64, x64), Linux (x64, arm64), Windows (x64) → release/gmail-cleanup-<platform>
 ```
 
-Copy the executable for the target machine anywhere on its `PATH` (e.g. `~/bin/gmail-cleanup`) and run it as `gmail-cleanup` or `gmail-cleanup ui`. Each file is 90–115 MB because it embeds the runtime.
+Copy the executable for the target machine anywhere on its `PATH` (e.g. `~/.local/bin/gmail-cleanup`) and run it as `gmail-cleanup` or `gmail-cleanup ui`. Each file is 85–115 MB because it embeds the runtime. To update an installed copy after rebuilding: `npm run compile && install -m 755 release/gmail-cleanup ~/.local/bin/`.
 
 **Where it keeps files:** the executable has no project folder, so it uses a per-user config folder instead. It creates the folder on first run, and `gmail-cleanup --help` prints the exact path.
 - macOS/Linux: `~/.config/gmail-cleanup/` (or `$XDG_CONFIG_HOME/gmail-cleanup/`)
@@ -174,21 +176,36 @@ On a new machine, copy `credentials.json` into that folder (and `rules.json` too
 ```bash
 mkdir -p ~/.config/gmail-cleanup
 cp credentials.json rules.json ~/.config/gmail-cleanup/
+cp token.json ~/.config/gmail-cleanup/          # optional: skips signing in again
 cp -R .gmail-cleanup ~/.config/gmail-cleanup/   # run history, so past runs can still be undone
 ```
+
+After copying, the executable and the project folder each have their own rules and history; changes in one don't appear in the other.
 
 **macOS:** the executables are ad-hoc signed, not signed with an Apple Developer ID. If a copied executable won't open ("cannot be verified"), clear the download quarantine: `xattr -d com.apple.quarantine gmail-cleanup`.
 
 ### Releases (GitHub Actions)
 
 - **CI** (`.github/workflows/ci.yml`): typecheck, tests and build on every push to `main` and on pull requests.
-- **Release** (`.github/workflows/release.yml`): builds all five executables, runs `scripts/smoke-test.sh` on each one on its own OS (macOS arm64 and Intel, Linux x64 and arm64, Windows), then publishes them with a `SHA256SUMS.txt` as a GitHub Release. The release notes are `.github/release-notes.md` (download and setup instructions) followed by GitHub's generated changelog.
+- **Release** (`.github/workflows/release.yml`): runs on `v*` tags. It builds all five executables, runs `scripts/smoke-test.sh` on each one on its own OS (macOS arm64 and Intel, Linux x64 and arm64, Windows), then publishes them with a `SHA256SUMS.txt` as a GitHub Release.
 
-```bash
-git tag v1.0.0 && git push origin v1.0.0   # build, test and publish a release
-```
+**Making a release:**
 
-To build and test without publishing, start the Release workflow by hand: **Actions → Release → Run workflow** (or `gh workflow run release.yml`).
+1. Bump the version and push, then wait for CI to pass on that commit:
+   ```bash
+   npm version 1.2.3 --no-git-tag-version
+   git commit -am "Release v1.2.3" && git push
+   gh run list --workflow ci.yml --limit 1   # wait until it shows "success" (or check the Actions tab)
+   ```
+2. Tag that commit and push the tag. The Release workflow builds, tests and publishes:
+   ```bash
+   git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3
+   ```
+3. Add a **What's changed** section to the release notes (on the release page, or with `gh release edit v1.2.3 --notes-file …`). The notes start with `.github/release-notes.md` (download and setup instructions, the same every release) followed by GitHub's generated changelog, which only lists merged pull requests. Changes committed straight to `main` show up only as a compare link, so describe them yourself.
+
+To edit the download and setup instructions for future releases, change `.github/release-notes.md`; it applies to the next tag. Already-published releases keep their notes until edited.
+
+To build and test all platforms without publishing, start the Release workflow by hand: **Actions → Release → Run workflow** (or `gh workflow run release.yml`).
 
 ## Compile & Install a Command (requires Node.js)
 
